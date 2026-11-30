@@ -3,7 +3,9 @@
 // projects and what the CLI may do), and the CLI gets an access token and a
 // refresh token for it. The authorization code comes back to a port on this
 // machine; where no browser opens here (an SSH session), it comes back to a
-// page that shows it, to paste. PKCE binds the code to this CLI either way.
+// page that shows it: pasted at a terminal, or with no terminal (a coding
+// agent) given to `nohead login --code`, which finishes the sign-in this
+// left waiting. PKCE binds the code to this CLI either way.
 //
 // These endpoints are the OAuth server's, outside the /v1 API, so the SDK
 // does not call them: requests go through the runtime's fetch.
@@ -36,6 +38,21 @@ export interface SavedConnection {
   /** When the access token expires (ISO 8601); refreshed a minute before. */
   expires_at: string
 }
+
+/**
+ * A sign-in left waiting for its code (`nohead login --code`), for the API
+ * it was started with: what the token request needs besides the code.
+ */
+export interface PendingLogin {
+  api_url: string
+  code_verifier: string
+  redirect_uri: string
+  /** As long as the page's request lives. */
+  expires_at: string
+}
+
+/** How long a sign-in waits for its code. */
+const PENDING_FOR_MS = 10 * 60 * 1000
 
 const base64url = (bytes: Buffer) => bytes.toString("base64url")
 
@@ -106,13 +123,14 @@ function connection(
 }
 
 /**
- * Signs in with the browser. The page goes to stderr even with --json:
- * without it nobody can approve.
+ * Signs in with the browser: the connection, or with no browser here and
+ * no terminal, the sign-in left waiting for its code. The page goes to
+ * stderr even with --json: without it nobody can approve.
  */
 export async function oauthLogin(
   ctx: CommandContext,
   apiUrl: string
-): Promise<SavedConnection> {
+): Promise<SavedConnection | PendingLogin> {
   const { runtime } = ctx
   const say = (message: string) => printNotice(ctx, message)
   const base = apiUrl.replace(/\/+$/, "")
@@ -142,6 +160,11 @@ export async function oauthLogin(
     let back: URLSearchParams
     try {
       back = await callback.next(CALLBACK_WAIT_MS)
+    } catch {
+      throw refused(
+        {},
+        "The browser didn’t come back in 10 minutes; run nohead login again"
+      )
     } finally {
       callback.close()
     }
@@ -160,12 +183,57 @@ export async function oauthLogin(
     callback?.close()
     // No browser here: the page shows the code, which only this CLI can use.
     redirectUri = `${base}/oauth/cli/code`
-    say(
-      `Open ${authorizeUrl(redirectUri)} in a browser, choose Allow, then paste the code here.`
-    )
+    const page = authorizeUrl(redirectUri)
+    if (!runtime.stdinIsTTY) {
+      say(
+        `Open ${page} in a browser and choose Allow; then run: nohead login --code <the code it shows>`
+      )
+      return {
+        api_url: apiUrl,
+        code_verifier: verifier,
+        redirect_uri: redirectUri,
+        expires_at: new Date(
+          runtime.now().getTime() + PENDING_FOR_MS
+        ).toISOString(),
+      }
+    }
+    say(`Open ${page} in a browser, choose Allow, then paste the code here.`)
     code = (await runtime.readLine("Code: ")).trim()
     if (!code) throw refused({}, "No code given; run nohead login again")
   }
+  return exchange(runtime, apiUrl, {
+    code,
+    code_verifier: verifier,
+    redirect_uri: redirectUri,
+  })
+}
+
+/** Finishes a sign-in left waiting (`nohead login --code`). */
+export async function finishLogin(
+  runtime: Runtime,
+  pending: PendingLogin,
+  code: string
+): Promise<SavedConnection> {
+  if (Date.parse(pending.expires_at) <= runtime.now().getTime())
+    throw refused({}, "That sign-in has expired; run nohead login again")
+  return exchange(runtime, pending.api_url, {
+    code: code.trim(),
+    code_verifier: pending.code_verifier,
+    redirect_uri: pending.redirect_uri,
+  })
+}
+
+/** The code for tokens (with its PKCE verifier). */
+async function exchange(
+  runtime: Runtime,
+  apiUrl: string,
+  {
+    code,
+    code_verifier,
+    redirect_uri,
+  }: { code: string; code_verifier: string; redirect_uri: string }
+): Promise<SavedConnection> {
+  const base = apiUrl.replace(/\/+$/, "")
 
   const tokens = await post(
     runtime,
@@ -173,8 +241,8 @@ export async function oauthLogin(
     {
       grant_type: "authorization_code",
       code,
-      code_verifier: verifier,
-      redirect_uri: redirectUri,
+      code_verifier,
+      redirect_uri,
       client_id: CLIENT_ID,
       resource: base,
     },

@@ -48,7 +48,12 @@
       "usage": "[options]",
       "description": "Sign in with the browser, choosing the projects and what the CLI may do; a project API key piped in is checked and saved as it is (echo $KEY | nohead login)",
       "arguments": [],
-      "options": [],
+      "options": [
+        {
+          "flags": "--code <code>",
+          "description": "finish a sign-in left waiting with the code its page showed (no browser or terminal here, as for a coding agent)"
+        }
+      ],
       "commands": []
     },
     {

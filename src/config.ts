@@ -4,7 +4,7 @@ import { join } from "node:path"
 import type { Runtime } from "./context.ts"
 import { origin } from "./context.ts"
 import { parseOwnFile } from "./input.ts"
-import type { SavedConnection } from "./oauth-login.ts"
+import type { PendingLogin, SavedConnection } from "./oauth-login.ts"
 
 /** A saved API key (`nohead login`), for the API it was checked against. */
 export interface SavedKey {
@@ -22,6 +22,8 @@ export interface SavedKey {
 export interface ConfigFile {
   keys: Record<string, SavedKey>
   connections: Record<string, SavedConnection>
+  /** Sign-ins waiting for their code (`nohead login --code`), by origin. */
+  pending?: Record<string, PendingLogin>
 }
 
 /**
@@ -61,6 +63,7 @@ export async function loadConfig(runtime: Runtime): Promise<() => ConfigFile> {
     config = {
       keys: { ...parsed.keys },
       connections: { ...parsed.connections },
+      pending: { ...parsed.pending },
     }
   } catch (error) {
     return () => {
@@ -81,6 +84,19 @@ export function savedKey(
   return Object.hasOwn(config.keys, project) ? config.keys[project] : undefined
 }
 
+/**
+ * The connection in use: NOHEAD_API_URL's, or the only one saved (with
+ * several, undefined: which API is for NOHEAD_API_URL to say).
+ */
+export function connectionFor(
+  config: ConfigFile,
+  apiUrl: string | undefined
+): SavedConnection | undefined {
+  if (apiUrl) return savedConnection(config, apiUrl)
+  const apis = Object.keys(config.connections)
+  return apis.length === 1 ? config.connections[apis[0]] : undefined
+}
+
 /** The connection saved for an API, if any (own properties only). */
 export function savedConnection(
   config: ConfigFile,
@@ -97,7 +113,7 @@ export async function writeConfig(runtime: Runtime, config: ConfigFile) {
   const path = configPath(runtime.env)
   await runtime.writePrivateFile(
     path,
-    `${JSON.stringify({ keys: config.keys, connections: config.connections }, null, 2)}\n`
+    `${JSON.stringify({ keys: config.keys, connections: config.connections, ...(Object.keys(config.pending ?? {}).length > 0 ? { pending: config.pending } : {}) }, null, 2)}\n`
   )
   return path
 }

@@ -13,7 +13,8 @@ release's section is its GitHub release's notes.
   browser: you choose the projects it reaches (some, or all of yours) and
   whether it may change the schema, and it works within your role there.
   The browser comes back to the CLI on this machine; where none opens (an
-  SSH session), you paste a code the page shows. One sign-in covers those
+  SSH session), you paste a code the page shows, or with no terminal either
+  (a coding agent), the agent finishes with `nohead login --code <code>`. One sign-in covers those
   projects: choose one per command with `--project`, `NOHEAD_PROJECT` or
   `nohead link`, or none when it reaches only one. Its token refreshes
   itself, and `nohead logout` revokes it. A project API key piped in (`echo

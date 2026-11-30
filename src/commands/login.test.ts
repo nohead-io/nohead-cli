@@ -153,6 +153,77 @@ describe("login in the browser", () => {
     expect(t.close).toHaveBeenCalled()
   })
 
+  // A coding agent with no browser or terminal: the person allows it on
+  // the page, and the agent finishes with the code it shows.
+  it("leaves the sign-in waiting where there's no terminal, and finishes it with --code", async () => {
+    const t = browserLogin({})
+    t.runtime.stdinIsTTY = false
+
+    await t.ok(["login"])
+    expect(t.err()).toContain(
+      "then run: nohead login --code <the code it shows>"
+    )
+    const waiting = t.config().pending[API]
+    expect(waiting).toMatchObject({
+      api_url: API,
+      redirect_uri: `${API}/oauth/cli/code`,
+    })
+    expect(t.runtime.readLine).not.toHaveBeenCalled()
+
+    await t.ok(["login", "--code", "shown-code"])
+
+    expect(Object.fromEntries(await t.tokenForm())).toMatchObject({
+      code: "shown-code",
+      code_verifier: waiting.code_verifier,
+      redirect_uri: `${API}/oauth/cli/code`,
+    })
+    expect(t.config().pending).toBeUndefined()
+    expect(t.config().connections[API]).toMatchObject({
+      access_token: "access-1",
+    })
+  })
+
+  it.each([
+    ["nothing is waiting", {}, "No sign-in is waiting for a code"],
+    [
+      "the sign-in expired",
+      {
+        [API]: {
+          api_url: API,
+          code_verifier: "v",
+          redirect_uri: `${API}/oauth/cli/code`,
+          expires_at: "2026-09-27T11:59:00.000Z",
+        },
+      },
+      "That sign-in has expired",
+    ],
+  ])("refuses --code when %s", async (_, pending, message) => {
+    const t = browserLogin({
+      files: {
+        [CONFIG]: JSON.stringify({ keys: {}, connections: {}, pending }),
+      },
+    })
+
+    expect(await run(["login", "--code", "c"], t.runtime)).not.toBe(
+      ExitCode.Success
+    )
+
+    expect(t.err()).toContain(message)
+  })
+
+  it("says so when the browser doesn't come back in time", async () => {
+    const t = browserLogin({ back: { code: "c" } })
+    const listen = t.runtime.listenForCallback
+    t.runtime.listenForCallback = async () => {
+      const callback = (await listen())!
+      return { ...callback, next: () => Promise.reject(new Error("timed out")) }
+    }
+
+    expect(await run(["login"], t.runtime)).toBe(ExitCode.ApiError)
+
+    expect(t.err()).toContain("didn’t come back in 10 minutes")
+  })
+
   it("keeps the other APIs' connections and the projects' keys, and says when it replaced one", async () => {
     const key = { api_url: API, api_key: "nohead_sk_other" }
     const other = {

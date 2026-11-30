@@ -2,6 +2,7 @@ import type { Command } from "commander"
 
 import {
   configPath,
+  connectionFor,
   readConfig,
   savedConnection,
   savedKey,
@@ -17,7 +18,12 @@ import {
 } from "../context.ts"
 import { unwrap } from "../errors.ts"
 import { usageError } from "../input.ts"
-import { oauthLogin, revokeConnection } from "../oauth-login.ts"
+import {
+  finishLogin,
+  oauthLogin,
+  revokeConnection,
+  type SavedConnection,
+} from "../oauth-login.ts"
 import { printNotice, printResult } from "../output.ts"
 import { describeSource } from "../project.ts"
 
@@ -27,12 +33,29 @@ export function registerLogin(program: Command, context: () => CommandContext) {
     .description(
       "Sign in with the browser, choosing the projects and what the CLI may do; a project API key piped in is checked and saved as it is (echo $KEY | nohead login)"
     )
-    .action(async () => {
+    .option(
+      "--code <code>",
+      "finish a sign-in left waiting with the code its page showed (no browser or terminal here, as for a coding agent)"
+    )
+    .action(async ({ code }: { code?: string }) => {
       const ctx = context()
-      const { runtime, options } = ctx
+      const { runtime } = ctx
       // Before signing in: a broken config file couldn't save it.
       ctx.config()
       const apiUrl = envVar(runtime.env, "NOHEAD_API_URL") ?? DEFAULT_API_URL
+      requireSecureUrl(apiUrl)
+      if (code !== undefined) {
+        const waiting = (await readConfig(runtime)).pending?.[origin(apiUrl)]
+        if (!waiting)
+          throw usageError(
+            "No sign-in is waiting for a code: run nohead login first"
+          )
+        return saveConnection(
+          ctx,
+          apiUrl,
+          await finishLogin(runtime, waiting, code)
+        )
+      }
 
       // A key piped in (echo $KEY | nohead login), as CI does, is checked
       // and saved for its project. Otherwise, at a terminal or with nothing
@@ -48,34 +71,17 @@ export function registerLogin(program: Command, context: () => CommandContext) {
         throw usageError(
           "No API key given: in CI, set NOHEAD_API_KEY (or pipe a key in) instead of signing in with the browser"
         )
-      requireSecureUrl(apiUrl)
       if (piped) return saveKey(ctx, apiUrl, piped)
 
-      const connection = await oauthLogin(ctx, apiUrl)
-      const me = await unwrap(
-        createApi({
-          baseUrl: apiUrl,
-          apiKey: connection.access_token,
-          fetch: runtime.fetch,
-        }).me.get()
-      )
-      // As it is now: something else may have been saved meanwhile.
+      const result = await oauthLogin(ctx, apiUrl)
+      if ("access_token" in result) return saveConnection(ctx, apiUrl, result)
+      // No browser here and no terminal: waiting for `nohead login --code`.
       const config = await readConfig(runtime)
-      const replaced = savedConnection(config, apiUrl) !== undefined
-      config.connections[origin(apiUrl)] = connection
-      const path = await writeConfig(runtime, config)
-      const email = me.user?.email
-      printResult(
-        ctx,
-        { api_url: apiUrl, user: me.user, replaced, config: path },
-        () =>
-          `Signed in to ${apiUrl}${email ? ` as ${email}` : ""}. Saved in ${path}.`
-      )
-      if (envVar(runtime.env, "NOHEAD_API_KEY") && !options.json)
-        printNotice(
-          ctx,
-          "NOHEAD_API_KEY is set, so commands use it rather than this sign-in until you unset it."
-        )
+      config.pending = { ...config.pending, [origin(apiUrl)]: result }
+      await writeConfig(runtime, config)
+      // The instructions went to stderr; --json also says what it awaits.
+      if (ctx.options.json)
+        printResult(ctx, { api_url: apiUrl, waiting_for_code: true }, () => "")
     })
 
   program
@@ -87,17 +93,22 @@ export function registerLogin(program: Command, context: () => CommandContext) {
       const ctx = context()
       const { runtime } = ctx
       const config = ctx.config()
-      if (ctx.connection) {
-        const revoked = await revokeConnection(runtime, ctx.connection)
-        delete config.connections[origin(ctx.connection.api_url)]
+      // Whatever NOHEAD_API_KEY says: signing out is about the saved one.
+      const connection = connectionFor(
+        config,
+        envVar(runtime.env, "NOHEAD_API_URL")
+      )
+      if (connection) {
+        const revoked = await revokeConnection(runtime, connection)
+        delete config.connections[origin(connection.api_url)]
         await writeConfig(runtime, config)
         printResult(
           ctx,
-          { api_url: ctx.connection.api_url, removed: true, revoked },
+          { api_url: connection.api_url, removed: true, revoked },
           () =>
             revoked
-              ? `Signed out of ${ctx.connection?.api_url}.`
-              : `Forgot the sign-in for ${ctx.connection?.api_url}; it couldn't be revoked now, so it ends when unused for 90 days, or revoke it under Connected apps in the web app.`
+              ? `Signed out of ${connection.api_url}.`
+              : `Forgot the sign-in for ${connection.api_url}; it couldn't be revoked now, so it ends when unused for 90 days, or revoke it under Connected apps in the web app.`
         )
         return
       }
@@ -208,4 +219,38 @@ async function readPiped(ctx: CommandContext): Promise<string> {
   } finally {
     clearTimeout(waiting)
   }
+}
+
+/** A new connection, saved for its API (replacing any earlier one there). */
+async function saveConnection(
+  ctx: CommandContext,
+  apiUrl: string,
+  connection: SavedConnection
+) {
+  const { runtime, options } = ctx
+  const me = await unwrap(
+    createApi({
+      baseUrl: apiUrl,
+      apiKey: connection.access_token,
+      fetch: runtime.fetch,
+    }).me.get()
+  )
+  // As it is now: something else may have been saved meanwhile.
+  const config = await readConfig(runtime)
+  const replaced = savedConnection(config, apiUrl) !== undefined
+  config.connections[origin(apiUrl)] = connection
+  delete config.pending?.[origin(apiUrl)]
+  const path = await writeConfig(runtime, config)
+  const email = me.user?.email
+  printResult(
+    ctx,
+    { api_url: apiUrl, user: me.user, replaced, config: path },
+    () =>
+      `Signed in to ${apiUrl}${email ? ` as ${email}` : ""}. Saved in ${path}.`
+  )
+  if (envVar(runtime.env, "NOHEAD_API_KEY") && !options.json)
+    printNotice(
+      ctx,
+      "NOHEAD_API_KEY is set, so commands use it rather than this sign-in until you unset it."
+    )
 }

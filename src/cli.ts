@@ -213,6 +213,7 @@ export function describeCommands(): DescribedCommand {
     openUrl: () => false,
     listenForCallback: refuse,
     readLine: refuse,
+    removeFile: refuse,
   }
   return describe(
     buildProgram(

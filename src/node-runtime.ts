@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { accessSync, constants } from "node:fs"
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { createInterface } from "node:readline/promises"
 import { delimiter, dirname, join } from "node:path"
@@ -99,6 +99,7 @@ export function nodeRuntime(): Runtime {
         },
       }
     },
+    removeFile: (path) => rm(path, { force: true }),
     readLine: async (prompt) => {
       const lines = createInterface({
         input: process.stdin,

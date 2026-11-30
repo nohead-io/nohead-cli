@@ -6,6 +6,9 @@ import {
 } from "@nohead/sdk"
 
 import {
+  configPath,
+  connectionFor,
+  readConfig,
   savedConnection,
   savedKey,
   writeConfig,
@@ -105,6 +108,8 @@ export interface Runtime {
   >
   /** Reads a line typed at the terminal, after `prompt` on stderr. */
   readLine: (prompt: string) => Promise<string>
+  /** Deletes a file, if it exists. */
+  removeFile: (path: string) => Promise<void>
 }
 
 export interface GlobalOptions {
@@ -256,15 +261,7 @@ export function createContext(
   // NOHEAD_API_URL's API, or the only one signed in to.
   let connection: SavedConnection | undefined
   try {
-    if (!envApiKey && !saved) {
-      const { connections } = config()
-      const apis = Object.keys(connections)
-      connection = apiUrl
-        ? savedConnection(config(), apiUrl)
-        : apis.length === 1
-          ? connections[apis[0]]
-          : undefined
-    }
+    if (!envApiKey && !saved) connection = connectionFor(config(), apiUrl)
   } catch {
     // A broken config file: commands that need it say so.
   }
@@ -284,19 +281,46 @@ export function createContext(
   // within a minute: once per command.
   let current = connection
   let refreshing: Promise<SavedConnection> | undefined
+  const expiring = (saved: SavedConnection) =>
+    Date.parse(saved.expires_at) - runtime.now().getTime() < 60_000
+  // One CLI at a time refreshes (a refresh token works once: a second use
+  // ends the connection), under a lock beside the config file; the others
+  // take the tokens it saves.
+  const refreshOnce = async (stale: SavedConnection) => {
+    const lock = `${configPath(runtime.env)}.lock`
+    const newer = async () => {
+      const latest = savedConnection(await readConfig(runtime), stale.api_url)
+      return latest && latest.refresh_token !== stale.refresh_token
+        ? latest
+        : undefined
+    }
+    for (let waited = 0; ; waited += 200) {
+      try {
+        await runtime.writeFile(lock, "", { exclusive: true })
+        break
+      } catch (error) {
+        // No lock to take (a read-only folder): go on without one.
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") break
+        const fresh = await newer()
+        if (fresh) return fresh
+        // A lock held this long was left by a CLI that stopped.
+        if (waited >= 10_000) await runtime.removeFile(lock)
+        else await runtime.sleep(200)
+      }
+    }
+    try {
+      const fresh = (await newer()) ?? (await refreshConnection(runtime, stale))
+      const latest = await readConfig(runtime)
+      latest.connections[origin(fresh.api_url)] = fresh
+      await writeConfig(runtime, latest)
+      return fresh
+    } finally {
+      await runtime.removeFile(lock)
+    }
+  }
   const accessToken = async () => {
     if (!current) throw new Error("No connection")
-    const expiring =
-      Date.parse(current.expires_at) - runtime.now().getTime() < 60_000
-    if (expiring) {
-      current = await (refreshing ??= (async () => {
-        const fresh = await refreshConnection(runtime, current)
-        const latest = config()
-        latest.connections[origin(fresh.api_url)] = fresh
-        await writeConfig(runtime, latest)
-        return fresh
-      })())
-    }
+    if (expiring(current)) current = await (refreshing ??= refreshOnce(current))
     return current.access_token
   }
   // Requests with a connection carry its current token, and the project
@@ -338,6 +362,17 @@ export function createContext(
       requireSecureUrl(baseUrl)
       return "connection" // replaced by connectionFetch
     }
+    // No key for the project, and connections to several APIs: which one?
+    if (
+      !apiUrl &&
+      !savedKey(config(), projectChoice()?.project ?? "") &&
+      Object.keys(config().connections).length > 1
+    )
+      throw new CliError(ExitCode.Usage, {
+        type: "invalid_request",
+        message:
+          "Signed in to several APIs: set NOHEAD_API_URL to the one to use",
+      })
     const chosen = projectChoice()
     if (!chosen) {
       throw new CliError(ExitCode.Usage, {

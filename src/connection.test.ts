@@ -139,6 +139,79 @@ describe("a connection", () => {
     })
   })
 
+  // A refresh token works once: a second CLI refreshing it too would end
+  // the connection.
+  it("takes the tokens another CLI is refreshing, waiting for its lock", async () => {
+    const t = signedIn(
+      { [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections },
+      30_000
+    )
+    const lock = `${CONFIG}.lock`
+    t.runtime.writeFile = async (path) => {
+      if (path === lock)
+        throw Object.assign(new Error("EEXIST"), { code: "EEXIST" })
+    }
+    const sleep = t.runtime.sleep
+    t.runtime.sleep = async (ms) => {
+      // Meanwhile the other CLI saves what it got.
+      await t.runtime.writePrivateFile(
+        CONFIG,
+        JSON.stringify({
+          keys: {},
+          connections: {
+            [API]: {
+              ...saved(3_600_000),
+              access_token: "access-2",
+              refresh_token: "refresh-2",
+            },
+          },
+        })
+      )
+      return sleep(ms)
+    }
+
+    await t.ok(["--project", PROJECT_ID, "collections", "list"])
+
+    expect(t.requests.map((request) => new URL(request.url).pathname)).toEqual([
+      `/v1/projects/${PROJECT_ID}/collections`,
+    ])
+    expect(t.requests[0].headers.get("Authorization")).toBe("Bearer access-2")
+  })
+
+  it("refreshes past a lock a stopped CLI left behind, and leaves none", async () => {
+    const t = signedIn(
+      {
+        "POST /oauth/token": () =>
+          Response.json({
+            access_token: "access-2",
+            refresh_token: "refresh-2",
+            expires_in: 3600,
+            token_type: "Bearer",
+          }),
+        [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections,
+      },
+      30_000
+    )
+    const lock = `${CONFIG}.lock`
+    let held = true
+    const writeFile = t.runtime.writeFile
+    t.runtime.writeFile = async (path, content, options) => {
+      if (path === lock && held)
+        throw Object.assign(new Error("EEXIST"), { code: "EEXIST" })
+      return writeFile(path, content, options)
+    }
+    const removeFile = t.runtime.removeFile
+    t.runtime.removeFile = async (path) => {
+      if (path === lock) held = false
+      return removeFile(path)
+    }
+
+    await t.ok(["--project", PROJECT_ID, "collections", "list"])
+
+    expect(t.requests[1].headers.get("Authorization")).toBe("Bearer access-2")
+    expect(t.written[lock]).toBeUndefined()
+  })
+
   it("says to sign in again when the refresh is refused", async () => {
     const t = signedIn(
       {
@@ -153,6 +226,44 @@ describe("a connection", () => {
     ).toBe(ExitCode.ApiError)
 
     expect(t.err()).toContain("run nohead login again")
+  })
+
+  it("asks which API when signed in to several, and none is named", async () => {
+    const t = testRuntime({
+      env: { HOME },
+      files: {
+        [CONFIG]: JSON.stringify({
+          keys: {},
+          connections: {
+            [API]: saved(3_600_000),
+            "https://other.test": saved(3_600_000),
+          },
+        }),
+      },
+    })
+
+    expect(
+      await run(["--project", PROJECT_ID, "collections", "list"], t.runtime)
+    ).toBe(ExitCode.Usage)
+
+    expect(t.err()).toContain("Signed in to several APIs: set NOHEAD_API_URL")
+  })
+
+  it("signs out even with NOHEAD_API_KEY set", async () => {
+    const t = testRuntime({
+      env: { HOME, NOHEAD_API_KEY: "nohead_sk_test0000000_secret" },
+      files: {
+        [CONFIG]: JSON.stringify({
+          keys: {},
+          connections: { [API]: saved(3_600_000) },
+        }),
+      },
+      routes: { "POST /oauth/revoke": () => Response.json({}) },
+    })
+
+    await t.ok(["logout"])
+
+    expect(JSON.parse(t.text(CONFIG)).connections).toEqual({})
   })
 
   it("signs out: revokes it and forgets it", async () => {
