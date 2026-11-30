@@ -211,9 +211,16 @@ export function describeCommands(): DescribedCommand {
     sleep: () => Promise.resolve(),
     now: () => new Date(0),
     openUrl: () => false,
-    hostname: () => "",
+    listenForCallback: refuse,
+    readLine: refuse,
   }
-  return describe(buildProgram(inert, { config: () => ({ keys: {} }) }, false))
+  return describe(
+    buildProgram(
+      inert,
+      { config: () => ({ keys: {}, connections: {} }) },
+      false
+    )
+  )
 }
 
 function describe(command: Command): DescribedCommand {

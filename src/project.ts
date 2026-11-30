@@ -53,6 +53,7 @@ export type ProjectSource =
   | "nohead.json"
   | "only_saved_key"
   | "NOHEAD_API_KEY"
+  | "connection"
 
 /** Where the project in use came from, for a person. */
 export function describeSource({ source, linkFile }: ProjectChoice): string {
@@ -61,6 +62,8 @@ export function describeSource({ source, linkFile }: ProjectChoice): string {
       return linkFile ?? source
     case "only_saved_key":
       return "the only saved key"
+    case "connection":
+      return "your only project"
     default:
       return source
   }
@@ -108,7 +111,13 @@ export function chooseProject({
       linkFile: link.path,
     }
 
-  const { keys } = config()
+  // Signed in with the browser: the project comes from the API, which
+  // knows the ones the connection reaches.
+  const { keys, connections } = config()
+  const connected = Object.keys(connections).filter(
+    (api) => !apiUrl || api === origin(apiUrl)
+  )
+  if (connected.length > 0) return { source: "connection" }
   const saved = Object.keys(keys).filter(
     (id) => !apiUrl || origin(keys[id].api_url) === origin(apiUrl)
   )

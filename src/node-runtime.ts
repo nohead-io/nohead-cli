@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process"
 import { accessSync, constants } from "node:fs"
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises"
-import { hostname } from "node:os"
+import { createServer } from "node:http"
+import { createInterface } from "node:readline/promises"
 import { delimiter, dirname, join } from "node:path"
 import { text } from "node:stream/consumers"
 import { setTimeout } from "node:timers/promises"
@@ -53,8 +54,62 @@ export function nodeRuntime(): Runtime {
         return false // the URL is printed for the person anyway
       }
     },
-    // macOS adds .local, which says nothing about the machine.
-    hostname: () => hostname().replace(/\.local$/, ""),
+    listenForCallback: async () => {
+      let resolve: (query: URLSearchParams) => void = () => {}
+      const arrived = new Promise<URLSearchParams>((done) => (resolve = done))
+      const server = createServer((request, response) => {
+        const url = new URL(request.url ?? "/", "http://127.0.0.1")
+        if (url.pathname !== "/callback") {
+          response.writeHead(404).end()
+          return
+        }
+        // Once the page is sent: the CLI may exit right after.
+        response.on("finish", () => resolve(url.searchParams))
+        response
+          .writeHead(200, { "Content-Type": "text/plain; charset=utf-8" })
+          .end("Back in the terminal: you can close this tab.")
+      })
+      try {
+        await new Promise<void>((done, fail) => {
+          server.once("error", fail)
+          server.listen(0, "127.0.0.1", done)
+        })
+      } catch {
+        return undefined
+      }
+      const address = server.address()
+      const port = typeof address === "object" && address ? address.port : 0
+      return {
+        redirectUri: `http://127.0.0.1:${port}/callback`,
+        next: (timeoutMs) =>
+          Promise.race([
+            arrived,
+            // Unreferenced: it mustn't keep the CLI running once done.
+            setTimeout(timeoutMs, undefined, { ref: false }).then(() => {
+              throw new Error(
+                "The browser didn't come back in time; run nohead login again"
+              )
+            }),
+          ]),
+        // Stops listening; the page it answered with still reaches the
+        // browser (idle connections only are closed).
+        close: () => {
+          server.close()
+          server.closeIdleConnections()
+        },
+      }
+    },
+    readLine: async (prompt) => {
+      const lines = createInterface({
+        input: process.stdin,
+        output: process.stderr,
+      })
+      try {
+        return await lines.question(prompt)
+      } finally {
+        lines.close()
+      }
+    },
   }
 }
 

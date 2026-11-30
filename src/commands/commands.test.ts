@@ -3149,7 +3149,10 @@ describe("saved keys", () => {
       const t = testRuntime({ env, files: saved(keys) })
 
       await t.ok(["--project", PROJECT_ID, "logout"])
-      expect(config(t)).toEqual({ keys: { prj_ci: keys.prj_ci } })
+      expect(config(t)).toEqual({
+        keys: { prj_ci: keys.prj_ci },
+        connections: {},
+      })
       expect(t.out()).toContain(
         `Forgot the API key laptop saved for project ${PROJECT_ID}`
       )
@@ -3170,7 +3173,7 @@ describe("saved keys", () => {
         files: saved({ prj_ci: keys.prj_ci }),
       })
       await only.ok(["logout"])
-      expect(config(only)).toEqual({ keys: {} })
+      expect(config(only)).toEqual({ keys: {}, connections: {} })
     })
 
     it("asks which project with several keys and none chosen", async () => {
@@ -3187,7 +3190,7 @@ describe("saved keys", () => {
 
       const none = testRuntime({ env })
       await none.ok(["logout"])
-      expect(none.out()).toContain("No API keys are saved.")
+      expect(none.out()).toContain("Not signed in.")
       expect({ ...t.written, ...none.written }).toEqual({})
     })
   })

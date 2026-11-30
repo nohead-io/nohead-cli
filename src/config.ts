@@ -2,7 +2,9 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 
 import type { Runtime } from "./context.ts"
+import { origin } from "./context.ts"
 import { parseOwnFile } from "./input.ts"
+import type { SavedConnection } from "./oauth-login.ts"
 
 /** A saved API key (`nohead login`), for the API it was checked against. */
 export interface SavedKey {
@@ -12,9 +14,14 @@ export interface SavedKey {
   name?: string
 }
 
-/** Saved API keys by project ID: an API key belongs to one project. */
+/**
+ * Saved API keys by project ID (an API key belongs to one project, piped in
+ * to `nohead login`), and the browser sign-in's connection by the API's
+ * origin (it reaches the projects the person chose).
+ */
 export interface ConfigFile {
   keys: Record<string, SavedKey>
+  connections: Record<string, SavedConnection>
 }
 
 /**
@@ -45,13 +52,16 @@ export async function loadConfig(runtime: Runtime): Promise<() => ConfigFile> {
   try {
     text = await runtime.readFile(path)
   } catch {
-    const none: ConfigFile = { keys: {} }
+    const none: ConfigFile = { keys: {}, connections: {} }
     return () => none
   }
   let config: ConfigFile
   try {
-    const parsed = parseOwnFile(path, text) as { keys?: ConfigFile["keys"] }
-    config = { keys: { ...parsed.keys } }
+    const parsed = parseOwnFile(path, text) as Partial<ConfigFile>
+    config = {
+      keys: { ...parsed.keys },
+      connections: { ...parsed.connections },
+    }
   } catch (error) {
     return () => {
       throw error
@@ -71,12 +81,23 @@ export function savedKey(
   return Object.hasOwn(config.keys, project) ? config.keys[project] : undefined
 }
 
-/** Written with owner-only permissions: it holds API keys. */
+/** The connection saved for an API, if any (own properties only). */
+export function savedConnection(
+  config: ConfigFile,
+  apiUrl: string
+): SavedConnection | undefined {
+  const key = origin(apiUrl)
+  return Object.hasOwn(config.connections, key)
+    ? config.connections[key]
+    : undefined
+}
+
+/** Written with owner-only permissions: it holds API keys and tokens. */
 export async function writeConfig(runtime: Runtime, config: ConfigFile) {
   const path = configPath(runtime.env)
   await runtime.writePrivateFile(
     path,
-    `${JSON.stringify({ keys: config.keys }, null, 2)}\n`
+    `${JSON.stringify({ keys: config.keys, connections: config.connections }, null, 2)}\n`
   )
   return path
 }

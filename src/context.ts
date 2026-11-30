@@ -1,7 +1,19 @@
-import { Nohead, type RequestOptions } from "@nohead/sdk"
+import {
+  APIError,
+  ConnectionError,
+  Nohead,
+  type RequestOptions,
+} from "@nohead/sdk"
 
-import { savedKey, type ConfigFile, type SavedKey } from "./config.ts"
-import { CliError, ExitCode, unwrap } from "./errors.ts"
+import {
+  savedConnection,
+  savedKey,
+  writeConfig,
+  type ConfigFile,
+  type SavedKey,
+} from "./config.ts"
+import { refreshConnection, type SavedConnection } from "./oauth-login.ts"
+import { CliError, cliError, ExitCode, unwrap } from "./errors.ts"
 import {
   chooseProject,
   savedKeyFor,
@@ -78,8 +90,21 @@ export interface Runtime {
    * session, no display), so the person opens it themselves.
    */
   openUrl: (url: string) => boolean
-  /** This machine's name, which names the key a browser sign-in creates. */
-  hostname: () => string
+  /**
+   * Listens on a free port of 127.0.0.1 for the browser coming back from a
+   * sign-in (`nohead login`), answering it with a page to close; undefined
+   * when it can't listen. `next` resolves with the query it came back with.
+   */
+  listenForCallback: () => Promise<
+    | {
+        redirectUri: string
+        next: (timeoutMs: number) => Promise<URLSearchParams>
+        close: () => void
+      }
+    | undefined
+  >
+  /** Reads a line typed at the terminal, after `prompt` on stderr. */
+  readLine: (prompt: string) => Promise<string>
 }
 
 export interface GlobalOptions {
@@ -106,8 +131,10 @@ export interface CommandContext {
   readonly publicApi: Nohead
   /** The API's base URL. */
   baseUrl: string
-  /** Where the API key comes from, for `whoami`. */
+  /** Where the credentials come from, for `whoami`. */
   credentials: string
+  /** The browser sign-in's connection in use, if one is. */
+  connection?: SavedConnection
   /**
    * The project to work in: --project, $NOHEAD_PROJECT, nohead.json, the
    * only saved key's, or NOHEAD_API_KEY's own.
@@ -190,7 +217,7 @@ export function createApi(options: {
 export function createContext(
   runtime: Runtime,
   options: GlobalOptions,
-  config: () => ConfigFile = () => ({ keys: {} }),
+  config: () => ConfigFile = () => ({ keys: {}, connections: {} }),
   link?: LinkFile
 ): CommandContext {
   const envApiKey = envVar(runtime.env, "NOHEAD_API_KEY")
@@ -225,19 +252,91 @@ export function createContext(
     if (choiceError) throw choiceError
     return choice
   }
-  const baseUrl = apiUrl ?? saved?.api_url ?? DEFAULT_API_URL
+  // The browser sign-in's connection, when no key of the project's is: for
+  // NOHEAD_API_URL's API, or the only one signed in to.
+  let connection: SavedConnection | undefined
+  try {
+    if (!envApiKey && !saved) {
+      const { connections } = config()
+      const apis = Object.keys(connections)
+      connection = apiUrl
+        ? savedConnection(config(), apiUrl)
+        : apis.length === 1
+          ? connections[apis[0]]
+          : undefined
+    }
+  } catch {
+    // A broken config file: commands that need it say so.
+  }
+  const baseUrl =
+    apiUrl ?? saved?.api_url ?? connection?.api_url ?? DEFAULT_API_URL
   const credentials = envApiKey
     ? "NOHEAD_API_KEY"
     : saved
       ? "saved key"
-      : "none"
+      : connection
+        ? "browser sign-in"
+        : "none"
   const fetch = runtime.fetch
   // With --json, stderr carries only the final error document.
   const notify = options.json ? () => {} : runtime.stderr
+  // A connection's access token, refreshed (and saved) when it expires
+  // within a minute: once per command.
+  let current = connection
+  let refreshing: Promise<SavedConnection> | undefined
+  const accessToken = async () => {
+    if (!current) throw new Error("No connection")
+    const expiring =
+      Date.parse(current.expires_at) - runtime.now().getTime() < 60_000
+    if (expiring) {
+      current = await (refreshing ??= (async () => {
+        const fresh = await refreshConnection(runtime, current)
+        const latest = config()
+        latest.connections[origin(fresh.api_url)] = fresh
+        await writeConfig(runtime, latest)
+        return fresh
+      })())
+    }
+    return current.access_token
+  }
+  // Requests with a connection carry its current token, and the project
+  // they work in (Nohead-Project), where collections resolve by slug: the
+  // project client's, or for others the project in use, when there is one.
+  const connectionFetch =
+    (project: { id: string } | "in use" | undefined): typeof globalThis.fetch =>
+    async (input, init) => {
+      const request = new Request(input, init)
+      let token: string
+      try {
+        token = await accessToken()
+      } catch (error) {
+        refreshing = undefined // a network failure may pass: try again
+        // A refused refresh is the API's answer, as a 401: the SDK reports
+        // it without retrying.
+        if (error instanceof CliError && error.exitCode !== ExitCode.Network)
+          return Response.json(
+            { error: { type: error.body.type, message: error.body.message } },
+            { status: 401 }
+          )
+        throw error
+      }
+      request.headers.set("Authorization", `Bearer ${token}`)
+      const named =
+        project === "in use"
+          ? await projectId().catch(() => undefined)
+          : project?.id
+      if (named) request.headers.set("Nohead-Project", named)
+      return fetch(request)
+    }
+
   const authenticatedKey = () => {
     if (envApiKey) {
       requireSecureUrl(baseUrl)
       return envApiKey
+    }
+    if (connection) {
+      requireSecureUrl(baseUrl)
+      return "connection" // replaced by connectionFetch
     }
     const chosen = projectChoice()
     if (!chosen) {
@@ -268,6 +367,35 @@ export function createContext(
       const chosen = projectChoice()?.project
       if (chosen) return chosen
 
+      // A connection's only project, if it reaches one.
+      // (The SDK has no projects list yet: it was the web app's.)
+      if (connection) {
+        requireSecureUrl(baseUrl)
+        const response = await connectionFetch(undefined)(
+          `${baseUrl.replace(/\/+$/, "")}/v1/projects?limit=2`,
+          {
+            headers: {
+              Accept: "application/json",
+              "Nohead-Client": `cli/${VERSION}`,
+            },
+          }
+        ).catch((cause: unknown) => {
+          throw cliError(
+            new ConnectionError(`Could not reach ${baseUrl}`, { cause })
+          )
+        })
+        const body: unknown = await response.json().catch(() => undefined)
+        if (!response.ok)
+          throw cliError(new APIError(response.status, body, response.headers))
+        const projects = (body as { data: { id: string }[] }).data
+        if (projects.length === 1) return projects[0].id
+        throw new CliError(ExitCode.Usage, {
+          type: "invalid_request",
+          message:
+            "You can reach several projects: pass --project, set NOHEAD_PROJECT, or run `nohead link <project>` in this folder",
+        })
+      }
+
       // NOHEAD_API_KEY's own project (or not logged in, which context.api
       // reports).
       const me = await unwrap(context.api.me.get())
@@ -295,7 +423,7 @@ export function createContext(
       return (api ??= createApi({
         baseUrl,
         apiKey: authenticatedKey(),
-        fetch,
+        fetch: connection ? connectionFetch("in use") : fetch,
         notify,
       }))
     },
@@ -304,7 +432,7 @@ export function createContext(
         createApi({
           baseUrl,
           apiKey: authenticatedKey(),
-          fetch,
+          fetch: connection ? connectionFetch({ id }) : fetch,
           notify,
           projectId: id,
         })
@@ -321,6 +449,7 @@ export function createContext(
     },
     baseUrl,
     credentials,
+    connection,
     projectId,
     projectChoice,
     savedProjectChoice: () => choose(false),
