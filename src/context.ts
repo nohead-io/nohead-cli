@@ -112,8 +112,6 @@ export interface Runtime {
    * the input ends first.
    */
   readLine: (prompt: string) => Promise<string>
-  /** Deletes a file, if it exists. */
-  removeFile: (path: string) => Promise<void>
 }
 
 export interface GlobalOptions {
@@ -289,15 +287,19 @@ export function createContext(
   let refreshing: Promise<SavedConnection> | undefined
   const expiring = (saved: SavedConnection) =>
     Date.parse(saved.expires_at) - runtime.now().getTime() < 60_000
+  // Always from the saved tokens, never older ones: once another CLI's
+  // answer is used, refreshing with what it replaced ends the connection.
   const refresh = async (stale: SavedConnection) => {
     const saved = savedConnection(await readConfig(runtime), stale.api_url)
-    if (
-      saved &&
-      saved.refresh_token !== stale.refresh_token &&
-      !expiring(saved)
-    )
+    // Signed out meanwhile (nohead logout): never sign back in.
+    if (!saved)
+      throw new CliError(ExitCode.ApiError, {
+        type: "authentication_error",
+        message: "Signed out; run nohead login to sign in again",
+      })
+    if (saved.refresh_token !== stale.refresh_token && !expiring(saved))
       return saved
-    const fresh = await refreshConnection(runtime, stale)
+    const fresh = await refreshConnection(runtime, saved)
     const latest = await readConfig(runtime)
     latest.connections[origin(fresh.api_url)] = fresh
     await writeConfig(runtime, latest)
@@ -325,11 +327,12 @@ export function createContext(
         token = await accessToken()
       } catch (error) {
         // A refused refresh is the API's answer, as a 401: the SDK reports
-        // it without retrying.
+        // it without retrying. One that failed for now (an outage, a rate
+        // limit) is a 503, which the SDK retries after a while.
         if (error instanceof CliError && error.exitCode !== ExitCode.Network)
           return Response.json(
             { error: { type: error.body.type, message: error.body.message } },
-            { status: 401 }
+            { status: error.body.type === "authentication_error" ? 401 : 503 }
           )
         throw error
       }

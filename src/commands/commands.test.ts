@@ -3044,6 +3044,7 @@ describe("saved keys", () => {
         project_id: PROJECT_ID,
         project_source: "nohead.json",
         link_file: "/work/nohead.json",
+        credentials: "saved key",
       })
 
       const sources = async (argv: string[], vars: Record<string, string>) => {

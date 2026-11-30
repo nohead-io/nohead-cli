@@ -141,10 +141,6 @@ export function testRuntime({
     now: () => new Date("2026-09-27T12:00:00.000Z"),
     openUrl: () => false,
     listenForCallback: async () => undefined,
-    removeFile: async (path) => {
-      delete files[path]
-      delete written[path]
-    },
     readLine: async () => "",
   }
 

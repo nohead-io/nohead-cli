@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { accessSync, constants } from "node:fs"
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { createInterface } from "node:readline/promises"
 import { delimiter, dirname, join } from "node:path"
@@ -111,14 +111,17 @@ export function nodeRuntime(
         },
       }
     },
-    removeFile: (path) => rm(path, { force: true }),
     // Empty when the input ends (Ctrl-D, or a closed pipe) before a line.
+    // By its line event: question() never answers with a last line that
+    // has no newline.
     readLine: async (prompt) => {
       const lines = createInterface({ input: stdin, output: process.stderr })
       try {
-        return await new Promise<string>((resolve, reject) => {
+        return await new Promise<string>((resolve) => {
+          lines.once("line", resolve)
           lines.once("close", () => resolve(""))
-          lines.question(prompt).then(resolve, reject)
+          lines.setPrompt(prompt)
+          lines.prompt()
         })
       } finally {
         lines.close()

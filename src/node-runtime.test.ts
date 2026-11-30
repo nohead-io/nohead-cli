@@ -119,4 +119,11 @@ describe("readLine", () => {
 
     expect(await nodeRuntime(input).readLine("Code: ")).toBe("")
   })
+
+  it("takes a last line that ends without a newline", async () => {
+    const input = new PassThrough()
+    input.end("ABCD-1234")
+
+    expect(await nodeRuntime(input).readLine("Code: ")).toBe("ABCD-1234")
+  })
 })

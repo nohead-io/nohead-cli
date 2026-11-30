@@ -176,6 +176,61 @@ describe("a connection", () => {
     expect(t.requests[0].headers.get("Authorization")).toBe("Bearer access-2")
   })
 
+  // Another CLI's answer was used, so the tokens it replaced are spent.
+  it("refreshes from the tokens saved since, never the ones they replaced", async () => {
+    const t = signedIn(
+      {
+        "POST /oauth/token": () =>
+          Response.json({
+            access_token: "access-3",
+            refresh_token: "refresh-3",
+            expires_in: 3600,
+            token_type: "Bearer",
+          }),
+        [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections,
+      },
+      30_000
+    )
+    const readFile = t.runtime.readFile
+    let reads = 0
+    t.runtime.readFile = async (path) => {
+      if (path === CONFIG && reads++ > 0)
+        return JSON.stringify({
+          keys: {},
+          connections: {
+            [API]: { ...saved(30_000), refresh_token: "refresh-2" },
+          },
+        })
+      return readFile(path)
+    }
+
+    await t.ok(["--project", PROJECT_ID, "collections", "list"])
+
+    expect(
+      new URLSearchParams(await t.requests[0].clone().text()).get(
+        "refresh_token"
+      )
+    ).toBe("refresh-2")
+  })
+
+  it("never signs back in when signed out meanwhile", async () => {
+    const t = signedIn({}, 30_000)
+    const readFile = t.runtime.readFile
+    let reads = 0
+    t.runtime.readFile = async (path) =>
+      path === CONFIG && reads++ > 0
+        ? JSON.stringify({ keys: {}, connections: {} })
+        : readFile(path)
+
+    expect(
+      await run(["--project", PROJECT_ID, "collections", "list"], t.runtime)
+    ).toBe(ExitCode.ApiError)
+
+    expect(t.err()).toContain("Signed out")
+    expect(t.requests).toHaveLength(0)
+    expect(t.written[CONFIG]).toBeUndefined()
+  })
+
   it("refreshes again on a retry after a refresh that couldn't reach the API", async () => {
     let attempts = 0
     const t = signedIn(
@@ -236,6 +291,11 @@ describe("a connection", () => {
 
     expect(t.err()).toContain(`answered ${status}; try again`)
     expect(t.err()).not.toContain("nohead login")
+    // Retried after a while, as the SDK does with an outage.
+    expect(
+      t.requests.filter((request) => request.url.endsWith("/oauth/token"))
+        .length
+    ).toBeGreaterThan(1)
   })
 
   it("sends an upload to storage without its token or project", async () => {
@@ -280,26 +340,31 @@ describe("a connection", () => {
   })
 
   it("says whoami's credentials come from the browser sign-in", async () => {
-    const t = signedIn({
-      "GET /v1/projects": () =>
-        contractResponse("projects_list", page([project(PROJECT_ID)])),
-      "GET /v1/me": () =>
-        contractResponse("me_get", {
-          object: "principal",
-          type: "user",
-          api_key: null,
-          user: {
-            id: "usr_01J9ZQ3F8X5W2K7M4N6P0R1S2U",
-            email: "ada@example.test",
-            name: "Ada",
-            staff: false,
-          },
-        }),
-    })
+    const whoami = () =>
+      signedIn({
+        "GET /v1/projects": () =>
+          contractResponse("projects_list", page([project(PROJECT_ID)])),
+        "GET /v1/me": () =>
+          contractResponse("me_get", {
+            object: "principal",
+            type: "user",
+            api_key: null,
+            user: {
+              id: "usr_01J9ZQ3F8X5W2K7M4N6P0R1S2U",
+              email: "ada@example.test",
+              name: "Ada",
+              staff: false,
+            },
+          }),
+      })
+    const t = whoami()
+    const json = whoami()
 
     await t.ok(["whoami"])
+    await json.ok(["--json", "whoami"])
 
     expect(t.out()).toMatch(/^from: +browser sign-in$/m)
+    expect(json.json()).toMatchObject({ credentials: "browser sign-in" })
   })
 
   it("asks which API when signed in to several, and none is named", async () => {
