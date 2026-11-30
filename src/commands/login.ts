@@ -112,6 +112,13 @@ export function registerLogin(program: Command, context: () => CommandContext) {
         )
         return
       }
+      if (
+        !envVar(runtime.env, "NOHEAD_API_URL") &&
+        Object.keys(config.connections).length > 1
+      )
+        throw usageError(
+          "Signed in to several APIs: set NOHEAD_API_URL to the one to sign out of"
+        )
       const project = ctx.savedProjectChoice()?.project
       const key = project ? savedKey(config, project) : undefined
       if (project && key) {

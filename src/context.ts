@@ -303,8 +303,9 @@ export function createContext(
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") break
         const fresh = await newer()
         if (fresh) return fresh
-        // A lock held this long was left by a CLI that stopped.
-        if (waited >= 10_000) await runtime.removeFile(lock)
+        // A lock held longer than a refresh can take (its 30 s timeout)
+        // was left by a CLI that stopped.
+        if (waited >= 40_000) await runtime.removeFile(lock)
         else await runtime.sleep(200)
       }
     }

@@ -266,6 +266,25 @@ describe("a connection", () => {
     expect(JSON.parse(t.text(CONFIG)).connections).toEqual({})
   })
 
+  it("asks which API to sign out of when signed in to several", async () => {
+    const t = testRuntime({
+      env: { HOME },
+      files: {
+        [CONFIG]: JSON.stringify({
+          keys: {},
+          connections: {
+            [API]: saved(3_600_000),
+            "https://other.test": saved(3_600_000),
+          },
+        }),
+      },
+    })
+
+    expect(await run(["logout"], t.runtime)).toBe(ExitCode.Usage)
+
+    expect(t.err()).toContain("set NOHEAD_API_URL to the one to sign out of")
+  })
+
   it("signs out: revokes it and forgets it", async () => {
     const t = signedIn({ "POST /oauth/revoke": () => Response.json({}) })
 
