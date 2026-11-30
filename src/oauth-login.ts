@@ -56,15 +56,21 @@ const PENDING_FOR_MS = 10 * 60 * 1000
 
 const base64url = (bytes: Buffer) => bytes.toString("base64url")
 
-/** An OAuth refusal, in the CLI's error shape. */
+/**
+ * An OAuth refusal, in the CLI's error shape: `fallback` for a refused code
+ * or refresh token (the server's words for it say nothing about what to
+ * do), the server's description for anything else.
+ */
 function refused(body: unknown, fallback: string): CliError {
   const { error, error_description } = isObject(body) ? body : {}
   return new CliError(ExitCode.ApiError, {
     type: "authentication_error",
     message:
-      typeof error_description === "string" && error_description
+      error !== "invalid_grant" &&
+      typeof error_description === "string" &&
+      error_description
         ? error_description
-        : typeof error === "string"
+        : typeof error === "string" && error !== "invalid_grant"
           ? `${fallback} (${error})`
           : fallback,
   })
@@ -95,7 +101,14 @@ async function post(
   } catch (cause) {
     throw cliError(new ConnectionError(`Could not reach ${url}`, { cause }))
   }
-  if (!response.ok || !isObject(body)) throw refused(body, failure)
+  // An OAuth error is a 400 or 401 with JSON; anything else (an outage, a
+  // rate limit, a proxy's page) says nothing about the sign-in.
+  if (!isObject(body) || response.status >= 402)
+    throw new CliError(ExitCode.ApiError, {
+      type: "api_error",
+      message: `${url} answered ${response.status}; try again`,
+    })
+  if (!response.ok) throw refused(body, failure)
   return body
 }
 
@@ -149,7 +162,7 @@ export async function oauthLogin(
     }).toString()}`
 
   // The code back on this machine, when a browser opens here.
-  const callback = await runtime.listenForCallback()
+  const callback = await runtime.listenForCallback(state)
   let code: string
   let redirectUri: string
   const page = callback && authorizeUrl(callback.redirectUri)
@@ -168,11 +181,6 @@ export async function oauthLogin(
     } finally {
       callback.close()
     }
-    if (back.get("state") !== state)
-      throw refused(
-        {},
-        "The browser came back from another sign-in; run nohead login again"
-      )
     const error = back.get("error")
     if (error === "access_denied")
       throw refused({}, "Sign-in was denied in the browser")
@@ -186,7 +194,7 @@ export async function oauthLogin(
     const page = authorizeUrl(redirectUri)
     if (!runtime.stdinIsTTY) {
       say(
-        `Open ${page} in a browser and choose Allow; then run: nohead login --code <the code it shows>`
+        `Open ${page} in a browser and choose Allow; then, within a minute, run: nohead login --code <the code it shows>`
       )
       return {
         api_url: apiUrl,

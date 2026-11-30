@@ -1,6 +1,7 @@
 import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { PassThrough } from "node:stream"
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
@@ -57,25 +58,17 @@ describe("browserCommand", () => {
     expect(browserCommand(url, "darwin", {})).toEqual({
       file: "open",
       args: [url],
-      verbatim: false,
     })
     expect(browserCommand(url, "linux", { DISPLAY: ":0" }, () => true)).toEqual(
       {
         file: "xdg-open",
         args: [url],
-        verbatim: false,
       }
     )
-    // cmd would run what follows an unescaped &.
+    // No shell: nothing reads the & or % in a sign-in URL.
     expect(browserCommand(url, "win32", {})).toEqual({
-      file: "cmd",
-      args: [
-        "/c",
-        "start",
-        '""',
-        "https://app.nohead.io/cli/login?code=WXYZ-4821^&x=^(1^)",
-      ],
-      verbatim: true,
+      file: "rundll32",
+      args: ["url.dll,FileProtocolHandler", url],
     })
   })
 
@@ -95,12 +88,35 @@ describe("browserCommand", () => {
   })
 
   // The URL is printed either way: never claim a browser opened when none can.
-  it("opens none without xdg-open, or for a URL cmd would expand", () => {
+  it("opens none without xdg-open", () => {
     expect(browserCommand(url, "linux", { DISPLAY: ":0" }, () => false)).toBe(
       undefined
     )
-    expect(browserCommand("https://a.test/?q=%PATH%", "win32", {})).toBe(
-      undefined
-    )
+  })
+})
+
+describe("listenForCallback", () => {
+  it("answers another sign-in's page with an error, and keeps waiting for its own", async () => {
+    const callback = (await nodeRuntime().listenForCallback("mine"))!
+    try {
+      const other = await fetch(`${callback.redirectUri}?code=c&state=theirs`)
+      const own = await fetch(`${callback.redirectUri}?code=c&state=mine`)
+
+      expect(other.status).toBe(400)
+      expect(await other.text()).toContain("another sign-in")
+      expect(own.status).toBe(200)
+      expect((await callback.next(1_000)).get("state")).toBe("mine")
+    } finally {
+      callback.close()
+    }
+  })
+})
+
+describe("readLine", () => {
+  it("gives nothing when the input ends before a line", async () => {
+    const input = new PassThrough()
+    input.end()
+
+    expect(await nodeRuntime(input).readLine("Code: ")).toBe("")
   })
 })

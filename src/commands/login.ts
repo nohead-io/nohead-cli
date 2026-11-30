@@ -75,9 +75,16 @@ export function registerLogin(program: Command, context: () => CommandContext) {
 
       const result = await oauthLogin(ctx, apiUrl)
       if ("access_token" in result) return saveConnection(ctx, apiUrl, result)
-      // No browser here and no terminal: waiting for `nohead login --code`.
+      // No browser here and no terminal: waiting for `nohead login --code`
+      // (and no longer for any that expired).
       const config = await readConfig(runtime)
-      config.pending = { ...config.pending, [origin(apiUrl)]: result }
+      const now = runtime.now().getTime()
+      config.pending = Object.fromEntries(
+        Object.entries(config.pending ?? {}).filter(
+          ([, waiting]) => Date.parse(waiting.expires_at) > now
+        )
+      )
+      config.pending[origin(apiUrl)] = result
       await writeConfig(runtime, config)
       // The instructions went to stderr; --json also says what it awaits.
       if (ctx.options.json)
@@ -100,8 +107,10 @@ export function registerLogin(program: Command, context: () => CommandContext) {
       )
       if (connection) {
         const revoked = await revokeConnection(runtime, connection)
-        delete config.connections[origin(connection.api_url)]
-        await writeConfig(runtime, config)
+        // As it is now: a command may have saved refreshed tokens meanwhile.
+        const latest = await readConfig(runtime)
+        delete latest.connections[origin(connection.api_url)]
+        await writeConfig(runtime, latest)
         printResult(
           ctx,
           { api_url: connection.api_url, removed: true, revoked },
@@ -122,8 +131,9 @@ export function registerLogin(program: Command, context: () => CommandContext) {
       const project = ctx.savedProjectChoice()?.project
       const key = project ? savedKey(config, project) : undefined
       if (project && key) {
-        delete config.keys[project]
-        await writeConfig(runtime, config)
+        const latest = await readConfig(runtime)
+        delete latest.keys[project]
+        await writeConfig(runtime, latest)
       }
       printResult(
         ctx,
@@ -235,23 +245,25 @@ async function saveConnection(
   connection: SavedConnection
 ) {
   const { runtime, options } = ctx
+  // Saved first: the code is spent, so the tokens are the sign-in. As the
+  // config is now: something else may have been saved meanwhile.
+  const config = await readConfig(runtime)
+  const replaced = savedConnection(config, apiUrl) !== undefined
+  config.connections[origin(apiUrl)] = connection
+  delete config.pending?.[origin(apiUrl)]
+  const path = await writeConfig(runtime, config)
+  // Who signed in, to say so; the sign-in stands without it.
   const me = await unwrap(
     createApi({
       baseUrl: apiUrl,
       apiKey: connection.access_token,
       fetch: runtime.fetch,
     }).me.get()
-  )
-  // As it is now: something else may have been saved meanwhile.
-  const config = await readConfig(runtime)
-  const replaced = savedConnection(config, apiUrl) !== undefined
-  config.connections[origin(apiUrl)] = connection
-  delete config.pending?.[origin(apiUrl)]
-  const path = await writeConfig(runtime, config)
-  const email = me.user?.email
+  ).catch(() => undefined)
+  const email = me?.user?.email
   printResult(
     ctx,
-    { api_url: apiUrl, user: me.user, replaced, config: path },
+    { api_url: apiUrl, user: me?.user ?? null, replaced, config: path },
     () =>
       `Signed in to ${apiUrl}${email ? ` as ${email}` : ""}. Saved in ${path}.`
   )

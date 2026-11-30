@@ -6,7 +6,6 @@ import {
 } from "@nohead/sdk"
 
 import {
-  configPath,
   connectionFor,
   readConfig,
   savedConnection,
@@ -17,6 +16,7 @@ import {
 } from "./config.ts"
 import { refreshConnection, type SavedConnection } from "./oauth-login.ts"
 import { CliError, cliError, ExitCode, unwrap } from "./errors.ts"
+import { isObject } from "./input.ts"
 import {
   chooseProject,
   savedKeyFor,
@@ -45,7 +45,7 @@ export function requireSecureUrl(url: string) {
   if (protocol === "https:" || (protocol === "http:" && local)) return
   throw new CliError(ExitCode.Usage, {
     type: "invalid_request",
-    message: `Refusing to send an API key to ${url}: use https`,
+    message: `Refusing to send credentials to ${url}: use https`,
   })
 }
 
@@ -95,10 +95,11 @@ export interface Runtime {
   openUrl: (url: string) => boolean
   /**
    * Listens on a free port of 127.0.0.1 for the browser coming back from a
-   * sign-in (`nohead login`), answering it with a page to close; undefined
-   * when it can't listen. `next` resolves with the query it came back with.
+   * sign-in (`nohead login`) with `state`, answering it with a page to
+   * close; undefined when it can't listen. `next` resolves with the query it
+   * came back with; another state gets an error page, and it keeps waiting.
    */
-  listenForCallback: () => Promise<
+  listenForCallback: (state: string) => Promise<
     | {
         redirectUri: string
         next: (timeoutMs: number) => Promise<URLSearchParams>
@@ -106,7 +107,10 @@ export interface Runtime {
       }
     | undefined
   >
-  /** Reads a line typed at the terminal, after `prompt` on stderr. */
+  /**
+   * Reads a line typed at the terminal, after `prompt` on stderr; empty when
+   * the input ends first.
+   */
   readLine: (prompt: string) => Promise<string>
   /** Deletes a file, if it exists. */
   removeFile: (path: string) => Promise<void>
@@ -278,64 +282,48 @@ export function createContext(
   // With --json, stderr carries only the final error document.
   const notify = options.json ? () => {} : runtime.stderr
   // A connection's access token, refreshed (and saved) when it expires
-  // within a minute: once per command.
+  // within a minute: once per command at a time. Tokens another CLI saved
+  // meanwhile are taken instead; two CLIs refreshing at once both get
+  // tokens (the API lets a refresh be repeated until its answer is used).
   let current = connection
   let refreshing: Promise<SavedConnection> | undefined
   const expiring = (saved: SavedConnection) =>
     Date.parse(saved.expires_at) - runtime.now().getTime() < 60_000
-  // One CLI at a time refreshes (a refresh token works once: a second use
-  // ends the connection), under a lock beside the config file; the others
-  // take the tokens it saves.
-  const refreshOnce = async (stale: SavedConnection) => {
-    const lock = `${configPath(runtime.env)}.lock`
-    const newer = async () => {
-      const latest = savedConnection(await readConfig(runtime), stale.api_url)
-      return latest && latest.refresh_token !== stale.refresh_token
-        ? latest
-        : undefined
-    }
-    for (let waited = 0; ; waited += 200) {
-      try {
-        await runtime.writeFile(lock, "", { exclusive: true })
-        break
-      } catch (error) {
-        // No lock to take (a read-only folder): go on without one.
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") break
-        const fresh = await newer()
-        if (fresh) return fresh
-        // A lock held longer than a refresh can take (its 30 s timeout)
-        // was left by a CLI that stopped.
-        if (waited >= 40_000) await runtime.removeFile(lock)
-        else await runtime.sleep(200)
-      }
-    }
-    try {
-      const fresh = (await newer()) ?? (await refreshConnection(runtime, stale))
-      const latest = await readConfig(runtime)
-      latest.connections[origin(fresh.api_url)] = fresh
-      await writeConfig(runtime, latest)
-      return fresh
-    } finally {
-      await runtime.removeFile(lock)
-    }
+  const refresh = async (stale: SavedConnection) => {
+    const saved = savedConnection(await readConfig(runtime), stale.api_url)
+    if (
+      saved &&
+      saved.refresh_token !== stale.refresh_token &&
+      !expiring(saved)
+    )
+      return saved
+    const fresh = await refreshConnection(runtime, stale)
+    const latest = await readConfig(runtime)
+    latest.connections[origin(fresh.api_url)] = fresh
+    await writeConfig(runtime, latest)
+    return fresh
   }
   const accessToken = async () => {
     if (!current) throw new Error("No connection")
-    if (expiring(current)) current = await (refreshing ??= refreshOnce(current))
+    if (expiring(current)) {
+      refreshing ??= refresh(current).finally(() => (refreshing = undefined))
+      current = await refreshing
+    }
     return current.access_token
   }
-  // Requests with a connection carry its current token, and the project
-  // they work in (Nohead-Project), where collections resolve by slug: the
-  // project client's, or for others the project in use, when there is one.
+  // Requests to the API with a connection carry its current token, and the
+  // project they work in (Nohead-Project), where collections resolve by
+  // slug: the project client's, or for others the project in use, when
+  // there is one. Others (an upload to storage) carry neither.
   const connectionFetch =
     (project: { id: string } | "in use" | undefined): typeof globalThis.fetch =>
     async (input, init) => {
       const request = new Request(input, init)
+      if (origin(request.url) !== origin(baseUrl)) return fetch(request)
       let token: string
       try {
         token = await accessToken()
       } catch (error) {
-        refreshing = undefined // a network failure may pass: try again
         // A refused refresh is the API's answer, as a 401: the SDK reports
         // it without retrying.
         if (error instanceof CliError && error.exitCode !== ExitCode.Network)
@@ -421,14 +409,19 @@ export function createContext(
           )
         })
         const body: unknown = await response.json().catch(() => undefined)
-        if (!response.ok)
+        const projects =
+          isObject(body) && Array.isArray(body.data)
+            ? (body.data as { id: string }[])
+            : undefined
+        if (!response.ok || !projects)
           throw cliError(new APIError(response.status, body, response.headers))
-        const projects = (body as { data: { id: string }[] }).data
         if (projects.length === 1) return projects[0].id
         throw new CliError(ExitCode.Usage, {
           type: "invalid_request",
           message:
-            "You can reach several projects: pass --project, set NOHEAD_PROJECT, or run `nohead link <project>` in this folder",
+            projects.length === 0
+              ? "The sign-in reaches no projects: run `nohead login` and choose one"
+              : "You can reach several projects: pass --project, set NOHEAD_PROJECT, or run `nohead link <project>` in this folder",
         })
       }
 

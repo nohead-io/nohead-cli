@@ -161,7 +161,7 @@ describe("login in the browser", () => {
 
     await t.ok(["login"])
     expect(t.err()).toContain(
-      "then run: nohead login --code <the code it shows>"
+      "then, within a minute, run: nohead login --code <the code it shows>"
     )
     const waiting = t.config().pending[API]
     expect(waiting).toMatchObject({
@@ -214,8 +214,8 @@ describe("login in the browser", () => {
   it("says so when the browser doesn't come back in time", async () => {
     const t = browserLogin({ back: { code: "c" } })
     const listen = t.runtime.listenForCallback
-    t.runtime.listenForCallback = async () => {
-      const callback = (await listen())!
+    t.runtime.listenForCallback = async (state) => {
+      const callback = (await listen(state))!
       return { ...callback, next: () => Promise.reject(new Error("timed out")) }
     }
 
@@ -258,10 +258,6 @@ describe("login in the browser", () => {
 
   it.each([
     [{ error: "access_denied" }, "Sign-in was denied in the browser"],
-    [
-      { code: "c", state: "someone-elses" },
-      "The browser came back from another sign-in; run nohead login again",
-    ],
     [{ error: "server_error" }, "Couldn’t sign in (server_error)"],
   ])("stops when the browser comes back with %o", async (back, message) => {
     const t = browserLogin({ back })
@@ -272,19 +268,73 @@ describe("login in the browser", () => {
     expect(t.written[CONFIG]).toBeUndefined()
   })
 
-  it("says what the server said when it refuses the code", async () => {
+  // The server's words for a refused code say nothing about what to do.
+  it.each([
+    [
+      "invalid_grant",
+      "The provided authorization grant is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client.",
+      "the code was wrong or expired; run nohead login again",
+    ],
+    [
+      "invalid_target",
+      "Name the resource: https://api.nohead.io",
+      "Name the resource: https://api.nohead.io",
+    ],
+  ])(
+    "says what to do when the server refuses the code with %s",
+    async (error, description, message) => {
+      const t = browserLogin({
+        back: { code: "c" },
+        token: () =>
+          Response.json(
+            { error, error_description: description },
+            { status: 400 }
+          ),
+      })
+
+      expect(await run(["login"], t.runtime)).toBe(ExitCode.ApiError)
+
+      expect(t.err()).toContain(message)
+    }
+  )
+
+  it("forgets sign-ins left waiting once they expired", async () => {
     const t = browserLogin({
-      back: { code: "c" },
-      token: () =>
-        Response.json(
-          { error: "invalid_grant", error_description: "The code expired" },
-          { status: 400 }
-        ),
+      files: {
+        [CONFIG]: JSON.stringify({
+          keys: {},
+          connections: {},
+          pending: {
+            "https://elsewhere.test": {
+              api_url: "https://elsewhere.test",
+              code_verifier: "v",
+              redirect_uri: "https://elsewhere.test/oauth/cli/code",
+              expires_at: "2000-01-01T00:00:00.000Z",
+            },
+          },
+        }),
+      },
     })
+    t.runtime.stdinIsTTY = false
 
-    expect(await run(["login"], t.runtime)).toBe(ExitCode.ApiError)
+    await t.ok(["login"])
 
-    expect(t.err()).toContain("The code expired")
+    expect(Object.keys(t.config().pending)).toEqual([API])
+  })
+
+  // The code is spent once exchanged: the tokens are the sign-in.
+  it("saves the connection even when saying who signed in fails", async () => {
+    const t = browserLogin({ back: { code: "c" } })
+    t.runtime.fetch = (async (request: Request) =>
+      new URL(request.url).pathname === "/v1/me"
+        ? Response.json({}, { status: 500 })
+        : tokens()) as typeof t.runtime.fetch
+
+    await t.ok(["login"])
+
+    expect(t.config().connections[API]).toMatchObject({
+      access_token: "access-1",
+    })
   })
 
   it("reports an API that can't be reached with exit code 3", async () => {

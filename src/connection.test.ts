@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { run } from "./cli.ts"
 import { ExitCode } from "./errors.ts"
 import { contractResponse } from "./test/contract.ts"
-import { collection, PROJECT_ID } from "./test/fixtures.ts"
+import { asset, collection, PROJECT_ID } from "./test/fixtures.ts"
 import { testRuntime, type Handler } from "./test/runtime.ts"
 
 // Commands with the browser sign-in's connection (`nohead login`): its token,
@@ -37,7 +37,11 @@ const project = (id: string) => ({
   updated_at: "2026-09-27T12:00:00.000Z",
 })
 
-function signedIn(routes: Record<string, Handler>, expiresIn = 3_600_000) {
+function signedIn(
+  routes: Record<string, Handler>,
+  expiresIn = 3_600_000,
+  files: Record<string, Uint8Array> = {}
+) {
   return testRuntime({
     env: { HOME },
     files: {
@@ -45,6 +49,7 @@ function signedIn(routes: Record<string, Handler>, expiresIn = 3_600_000) {
         keys: {},
         connections: { [API]: saved(expiresIn) },
       }),
+      ...files,
     },
     routes,
   })
@@ -139,24 +144,18 @@ describe("a connection", () => {
     })
   })
 
-  // A refresh token works once: a second CLI refreshing it too would end
-  // the connection.
-  it("takes the tokens another CLI is refreshing, waiting for its lock", async () => {
+  it("takes the tokens another CLI saved meanwhile, instead of refreshing", async () => {
     const t = signedIn(
       { [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections },
       30_000
     )
-    const lock = `${CONFIG}.lock`
-    t.runtime.writeFile = async (path) => {
-      if (path === lock)
-        throw Object.assign(new Error("EEXIST"), { code: "EEXIST" })
-    }
-    const sleep = t.runtime.sleep
-    t.runtime.sleep = async (ms) => {
-      // Meanwhile the other CLI saves what it got.
-      await t.runtime.writePrivateFile(
-        CONFIG,
-        JSON.stringify({
+    const readFile = t.runtime.readFile
+    let reads = 0
+    t.runtime.readFile = async (path) => {
+      // The first read is the command's own; by the next, another CLI has
+      // saved what it got.
+      if (path === CONFIG && reads++ > 0)
+        return JSON.stringify({
           keys: {},
           connections: {
             [API]: {
@@ -166,8 +165,7 @@ describe("a connection", () => {
             },
           },
         })
-      )
-      return sleep(ms)
+      return readFile(path)
     }
 
     await t.ok(["--project", PROJECT_ID, "collections", "list"])
@@ -178,45 +176,41 @@ describe("a connection", () => {
     expect(t.requests[0].headers.get("Authorization")).toBe("Bearer access-2")
   })
 
-  it("refreshes past a lock a stopped CLI left behind, and leaves none", async () => {
+  it("refreshes again on a retry after a refresh that couldn't reach the API", async () => {
+    let attempts = 0
     const t = signedIn(
       {
-        "POST /oauth/token": () =>
-          Response.json({
+        "POST /oauth/token": () => {
+          if (attempts++ === 0) throw new TypeError("fetch failed")
+          return Response.json({
             access_token: "access-2",
             refresh_token: "refresh-2",
             expires_in: 3600,
             token_type: "Bearer",
-          }),
+          })
+        },
         [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections,
       },
       30_000
     )
-    const lock = `${CONFIG}.lock`
-    let held = true
-    const writeFile = t.runtime.writeFile
-    t.runtime.writeFile = async (path, content, options) => {
-      if (path === lock && held)
-        throw Object.assign(new Error("EEXIST"), { code: "EEXIST" })
-      return writeFile(path, content, options)
-    }
-    const removeFile = t.runtime.removeFile
-    t.runtime.removeFile = async (path) => {
-      if (path === lock) held = false
-      return removeFile(path)
-    }
 
     await t.ok(["--project", PROJECT_ID, "collections", "list"])
 
-    expect(t.requests[1].headers.get("Authorization")).toBe("Bearer access-2")
-    expect(t.written[lock]).toBeUndefined()
+    expect(attempts).toBe(2)
   })
 
   it("says to sign in again when the refresh is refused", async () => {
     const t = signedIn(
       {
         "POST /oauth/token": () =>
-          Response.json({ error: "invalid_grant" }, { status: 400 }),
+          Response.json(
+            {
+              error: "invalid_grant",
+              error_description:
+                "The provided authorization grant is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client.",
+            },
+            { status: 400 }
+          ),
       },
       30_000
     )
@@ -226,6 +220,86 @@ describe("a connection", () => {
     ).toBe(ExitCode.ApiError)
 
     expect(t.err()).toContain("run nohead login again")
+    expect(t.err()).not.toContain("authorization grant")
+  })
+
+  // An outage or a rate limit says nothing about the sign-in.
+  it.each([
+    [503, Response.json({ error: "server_error" }, { status: 503 })],
+    [429, new Response("Slow down", { status: 429 })],
+  ])("says to try again when the refresh gets a %i", async (status, answer) => {
+    const t = signedIn({ "POST /oauth/token": () => answer.clone() }, 30_000)
+
+    expect(
+      await run(["--project", PROJECT_ID, "collections", "list"], t.runtime)
+    ).toBe(ExitCode.ApiError)
+
+    expect(t.err()).toContain(`answered ${status}; try again`)
+    expect(t.err()).not.toContain("nohead login")
+  })
+
+  it("sends an upload to storage without its token or project", async () => {
+    const pending = {
+      ...asset("pending"),
+      upload: {
+        method: "PUT",
+        url: "https://storage.test/bucket/key?X-Amz-Signature=x",
+        headers: { "Content-Type": "image/png" },
+        expires_at: new Date(NOW + 15 * 60_000).toISOString(),
+      },
+    }
+    const t = signedIn(
+      {
+        [`POST /v1/projects/${PROJECT_ID}/assets`]: () =>
+          contractResponse("assets_upload", pending, { status: 201 }),
+        [`GET /v1/assets/${asset().id}`]: () =>
+          contractResponse("assets_get", asset("pending")),
+        "PUT /bucket/key": () => new Response(null, { status: 200 }),
+        [`POST /v1/assets/${asset().id}/complete`]: () =>
+          contractResponse("assets_complete", asset("ready")),
+      },
+      3_600_000,
+      { "cover.png": new Uint8Array([1, 2, 3]) }
+    )
+
+    await t.ok(["--project", PROJECT_ID, "assets", "upload", "cover.png"])
+
+    const put = t.requests.find((request) => request.method === "PUT")!
+    expect(put.headers.get("Authorization")).toBeNull()
+    expect(put.headers.get("Nohead-Project")).toBeNull()
+  })
+
+  it("says to sign in again when it reaches no projects", async () => {
+    const t = signedIn({
+      "GET /v1/projects": () => contractResponse("projects_list", page([])),
+    })
+
+    expect(await run(["collections", "list"], t.runtime)).toBe(ExitCode.Usage)
+
+    expect(t.err()).toContain("The sign-in reaches no projects")
+  })
+
+  it("says whoami's credentials come from the browser sign-in", async () => {
+    const t = signedIn({
+      "GET /v1/projects": () =>
+        contractResponse("projects_list", page([project(PROJECT_ID)])),
+      "GET /v1/me": () =>
+        contractResponse("me_get", {
+          object: "principal",
+          type: "user",
+          api_key: null,
+          user: {
+            id: "usr_01J9ZQ3F8X5W2K7M4N6P0R1S2U",
+            email: "ada@example.test",
+            name: "Ada",
+            staff: false,
+          },
+        }),
+    })
+
+    await t.ok(["whoami"])
+
+    expect(t.out()).toMatch(/^from: +browser sign-in$/m)
   })
 
   it("asks which API when signed in to several, and none is named", async () => {
@@ -283,6 +357,25 @@ describe("a connection", () => {
     expect(await run(["logout"], t.runtime)).toBe(ExitCode.Usage)
 
     expect(t.err()).toContain("set NOHEAD_API_URL to the one to sign out of")
+  })
+
+  it("signs out without undoing what was saved while it revoked", async () => {
+    const t = signedIn({
+      "POST /oauth/revoke": async () => {
+        // Meanwhile another command saves a key.
+        const config = JSON.parse(await t.runtime.readFile(CONFIG))
+        config.keys[PROJECT_ID] = { api_key: "nohead_sk_x", api_url: API }
+        await t.runtime.writePrivateFile(CONFIG, JSON.stringify(config))
+        return Response.json({})
+      },
+    })
+
+    await t.ok(["logout"])
+
+    expect(JSON.parse(t.text(CONFIG))).toMatchObject({
+      connections: {},
+      keys: { [PROJECT_ID]: { api_key: "nohead_sk_x" } },
+    })
   })
 
   it("signs out: revokes it and forgets it", async () => {

@@ -52,6 +52,7 @@ export function registerWhoami(
           : details([
               ["user", me.user?.name ?? me.user?.email],
               ["email", me.user?.email],
+              ["from", ctx.credentials],
               ...(project
                 ? [
                     [

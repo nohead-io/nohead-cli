@@ -9,8 +9,10 @@ import { setTimeout } from "node:timers/promises"
 
 import type { Runtime } from "./context.ts"
 
-/** The runtime of the `nohead` process. */
-export function nodeRuntime(): Runtime {
+/** The runtime of the `nohead` process (its input replaceable in tests). */
+export function nodeRuntime(
+  stdin: NodeJS.ReadableStream = process.stdin
+): Runtime {
   return {
     stdout: (output) => process.stdout.write(output),
     stderr: (output) => process.stderr.write(output),
@@ -45,7 +47,6 @@ export function nodeRuntime(): Runtime {
           detached: true,
           stdio: "ignore",
           windowsHide: true,
-          windowsVerbatimArguments: command.verbatim,
         })
         child.on("error", () => {})
         child.unref()
@@ -54,7 +55,7 @@ export function nodeRuntime(): Runtime {
         return false // the URL is printed for the person anyway
       }
     },
-    listenForCallback: async () => {
+    listenForCallback: async (state) => {
       let resolve: (query: URLSearchParams) => void = () => {}
       const arrived = new Promise<URLSearchParams>((done) => (resolve = done))
       const server = createServer((request, response) => {
@@ -63,11 +64,22 @@ export function nodeRuntime(): Runtime {
           response.writeHead(404).end()
           return
         }
+        const page = (status: number, message: string) =>
+          response
+            .writeHead(status, { "Content-Type": "text/plain; charset=utf-8" })
+            .end(message)
+        // Another sign-in's page (an old tab, or another site's): this one
+        // keeps waiting for its own.
+        if (url.searchParams.get("state") !== state) {
+          page(
+            400,
+            "This page belongs to another sign-in: go back to the terminal."
+          )
+          return
+        }
         // Once the page is sent: the CLI may exit right after.
         response.on("finish", () => resolve(url.searchParams))
-        response
-          .writeHead(200, { "Content-Type": "text/plain; charset=utf-8" })
-          .end("Back in the terminal: you can close this tab.")
+        page(200, "Back in the terminal: you can close this tab.")
       })
       try {
         await new Promise<void>((done, fail) => {
@@ -100,13 +112,14 @@ export function nodeRuntime(): Runtime {
       }
     },
     removeFile: (path) => rm(path, { force: true }),
+    // Empty when the input ends (Ctrl-D, or a closed pipe) before a line.
     readLine: async (prompt) => {
-      const lines = createInterface({
-        input: process.stdin,
-        output: process.stderr,
-      })
+      const lines = createInterface({ input: stdin, output: process.stderr })
       try {
-        return await lines.question(prompt)
+        return await new Promise<string>((resolve, reject) => {
+          lines.once("close", () => resolve(""))
+          lines.question(prompt).then(resolve, reject)
+        })
       } finally {
         lines.close()
       }
@@ -138,25 +151,15 @@ export function browserCommand(
   platform: NodeJS.Platform,
   env: Runtime["env"],
   installed: (file: string) => boolean = (file) => onPath(file, env)
-): { file: string; args: string[]; verbatim: boolean } | undefined {
+): { file: string; args: string[] } | undefined {
   // BROWSER=none, the usual way to say "never open one" (scripts, tests).
   if (env.BROWSER === "none" || env.SSH_CONNECTION || env.SSH_TTY)
     return undefined
-  if (platform === "darwin")
-    return { file: "open", args: [url], verbatim: false }
-  // start is cmd's own: cmd reads & | < > ^ ( ) as its own, so each is
-  // escaped with ^; "" is start's window title, without which a quoted URL
-  // would be taken for one. A % can't be escaped on cmd's command line (it
-  // would expand %NAME%), so such a URL is only printed; sign-in URLs have none.
+  if (platform === "darwin") return { file: "open", args: [url] }
+  // The URL handler directly, with no shell to read & or % in it.
   if (platform === "win32")
-    return url.includes("%")
-      ? undefined
-      : {
-          file: "cmd",
-          args: ["/c", "start", '""', url.replace(/[&|<>^()]/g, "^$&")],
-          verbatim: true,
-        }
+    return { file: "rundll32", args: ["url.dll,FileProtocolHandler", url] }
   if (!env.DISPLAY && !env.WAYLAND_DISPLAY) return undefined
   if (!installed("xdg-open")) return undefined
-  return { file: "xdg-open", args: [url], verbatim: false }
+  return { file: "xdg-open", args: [url] }
 }

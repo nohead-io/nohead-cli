@@ -2818,7 +2818,7 @@ describe("saved keys", () => {
     })
     expect(await run(["whoami"], insecure.runtime)).toBe(ExitCode.Usage)
     expect(insecure.err()).toContain(
-      "Refusing to send an API key to http://api.example.com: use https"
+      "Refusing to send credentials to http://api.example.com: use https"
     )
     expect(insecure.requests).toHaveLength(0)
   })
