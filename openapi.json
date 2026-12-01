@@ -4719,7 +4719,7 @@
       },
       "connection": {
         "type": "oauth2",
-        "description": "An app a person connected (a chat app, an agent, the CLI): an OAuth\naccess token for the API, acting as the person in the projects they\nchose, within their current role and the scopes they approved.\nTokens for the MCP server work only there.\n",
+        "description": "An app a person connected (a chat app, an agent, the CLI): an OAuth\naccess token for the API, acting as the person in the projects they\nchose, within their current role and the scopes they approved.\nTokens for the MCP server work only there. A request may name one of\nits projects in a `Nohead-Project` header (`prj_…`), which keeps it\nto that project and resolves collections by slug there, as an API\nkey's requests do.\n",
         "flows": {
           "authorizationCode": {
             "authorizationUrl": "https://api.nohead.io/oauth/authorize",
