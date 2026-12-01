@@ -7,7 +7,7 @@ scripts (output, exit codes, flags) is a major one. Before 1.0, a minor release
 may also break scripts, and its notes mark each such change **Breaking**. Each
 release's section is its GitHub release's notes.
 
-## Unreleased
+## 0.13.0
 
 - **Breaking:** `nohead login` signs the CLI in as an app you approve in the
   browser: you choose the projects it reaches (some, or all of yours) and
