@@ -3673,6 +3673,11 @@
         "tags": [
           "webhooks"
         ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/DeletedFilter"
@@ -3718,6 +3723,11 @@
         "description": "Subscribes a URL to events. The response includes the endpoint's first\nsigning `secret`, shown only here; verify deliveries with it (see the\n`webhooks` section of this document). Rotate it with\n`POST /v1/webhooks/{webhook_id}/secrets`.\n",
         "tags": [
           "webhooks"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
         ],
         "parameters": [
           {
@@ -3788,6 +3798,11 @@
         "tags": [
           "webhooks"
         ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "The webhook.",
@@ -3822,6 +3837,11 @@
         "description": "Change the URL, description, event types, or turn it off (`enabled: false`).\n`409` with detail code `deleted` while the webhook is deleted.\n",
         "tags": [
           "webhooks"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
         ],
         "parameters": [
           {
@@ -3882,6 +3902,11 @@
         "tags": [
           "webhooks"
         ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -3934,6 +3959,11 @@
         "description": "Sends a `webhook.test` event to this webhook only. `409` with detail\ncode `disabled` if it is disabled.\n",
         "tags": [
           "webhooks"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
         ],
         "parameters": [
           {
@@ -3988,6 +4018,11 @@
         "tags": [
           "webhooks"
         ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/Limit"
@@ -4030,6 +4065,11 @@
         "description": "Adds a secret, shown only in this response. Deliveries are signed with\nit from now on, and with the secrets before it for 24 hours more\n(Standard Webhooks sends several signatures), so receivers can switch\nwithout rejecting any. Retire an old one sooner with\n`DELETE /v1/webhook-secrets/{secret_id}`.\n",
         "tags": [
           "webhooks"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
         ],
         "parameters": [
           {
@@ -4084,6 +4124,11 @@
         "tags": [
           "webhooks"
         ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -4136,6 +4181,11 @@
         "description": "Brings a deleted webhook back, with its settings and secrets, until\n`purge_after`. Deliveries that came due while it was deleted failed;\nattempt them again with `POST /v1/webhook-deliveries/{delivery_id}/retry`.\nAn enabled webhook's `failing_since` is cleared: failures before it\nwas deleted no longer count, so it's warned about again before it's\ndisabled. Restoring counts against the plan's webhook limit (`402`).\n",
         "tags": [
           "webhooks"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
         ],
         "parameters": [
           {
@@ -4192,6 +4242,11 @@
         "description": "The webhook's deliveries, newest first. Kept for 30 days.\n",
         "tags": [
           "deliveries"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
         ],
         "parameters": [
           {
@@ -4263,6 +4318,11 @@
         "tags": [
           "deliveries"
         ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "The delivery.",
@@ -4304,6 +4364,11 @@
         "description": "Attempts the delivery again now, whatever its status; the attempt runs\nin the background, and the delivery's `attempts` show it. `409` with\ndetail code `deleted` if the webhook was deleted.\n",
         "tags": [
           "deliveries"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
         ],
         "parameters": [
           {
@@ -4357,6 +4422,11 @@
         "description": "The project's audit events, newest first. API keys need the `audit:read`\nscope and see their own project only.\n",
         "tags": [
           "audit"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
         ],
         "parameters": [
           {
