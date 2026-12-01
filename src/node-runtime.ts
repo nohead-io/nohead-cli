@@ -1,15 +1,19 @@
 import { spawn } from "node:child_process"
 import { accessSync, constants } from "node:fs"
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises"
-import { hostname } from "node:os"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
+import { createInterface } from "node:readline/promises"
 import { delimiter, dirname, join } from "node:path"
 import { text } from "node:stream/consumers"
 import { setTimeout } from "node:timers/promises"
 
 import type { Runtime } from "./context.ts"
 
-/** The runtime of the `nohead` process. */
-export function nodeRuntime(): Runtime {
+/** The runtime of the `nohead` process (its input replaceable in tests). */
+export function nodeRuntime(
+  stdin: NodeJS.ReadableStream = process.stdin
+): Runtime {
   return {
     stdout: (output) => process.stdout.write(output),
     stderr: (output) => process.stderr.write(output),
@@ -44,7 +48,6 @@ export function nodeRuntime(): Runtime {
           detached: true,
           stdio: "ignore",
           windowsHide: true,
-          windowsVerbatimArguments: command.verbatim,
         })
         child.on("error", () => {})
         child.unref()
@@ -53,8 +56,75 @@ export function nodeRuntime(): Runtime {
         return false // the URL is printed for the person anyway
       }
     },
-    // macOS adds .local, which says nothing about the machine.
-    hostname: () => hostname().replace(/\.local$/, ""),
+    listenForCallback: async (state) => {
+      const arrived = Promise.withResolvers<URLSearchParams>()
+      const server = createServer((request, response) => {
+        const url = new URL(request.url ?? "/", "http://127.0.0.1")
+        if (url.pathname !== "/callback") {
+          response.writeHead(404).end()
+          return
+        }
+        const page = (status: number, message: string) =>
+          response
+            .writeHead(status, { "Content-Type": "text/plain; charset=utf-8" })
+            .end(message)
+        // Another sign-in's page (an old tab, or another site's): this one
+        // keeps waiting for its own.
+        if (url.searchParams.get("state") !== state) {
+          page(
+            400,
+            "This page belongs to another sign-in: go back to the terminal."
+          )
+          return
+        }
+        // Once the page is sent: the CLI may exit right after.
+        response.on("finish", () => arrived.resolve(url.searchParams))
+        page(200, "Back in the terminal: you can close this tab.")
+      })
+      try {
+        await new Promise<void>((done, fail) => {
+          server.once("error", fail)
+          server.listen(0, "127.0.0.1", done)
+        })
+      } catch {
+        return undefined
+      }
+      const { port } = server.address() as AddressInfo
+      return {
+        redirectUri: `http://127.0.0.1:${port}/callback`,
+        next: (timeoutMs) =>
+          Promise.race([
+            arrived.promise,
+            // Unreferenced: it mustn't keep the CLI running once done. The
+            // caller says what timed out.
+            setTimeout(timeoutMs, undefined, { ref: false }).then(() => {
+              throw new Error("Timed out")
+            }),
+          ]),
+        // Stops listening; the page it answered with still reaches the
+        // browser (idle connections only are closed).
+        close: () => {
+          server.close()
+          server.closeIdleConnections()
+        },
+      }
+    },
+    // Empty when the input ends (Ctrl-D, or a closed pipe) before a line.
+    // By its line event: question() never answers with a last line that
+    // has no newline.
+    readLine: async (prompt) => {
+      const lines = createInterface({ input: stdin, output: process.stderr })
+      try {
+        return await new Promise<string>((resolve) => {
+          lines.once("line", resolve)
+          lines.once("close", () => resolve(""))
+          lines.setPrompt(prompt)
+          lines.prompt()
+        })
+      } finally {
+        lines.close()
+      }
+    },
   }
 }
 
@@ -82,25 +152,15 @@ export function browserCommand(
   platform: NodeJS.Platform,
   env: Runtime["env"],
   installed: (file: string) => boolean = (file) => onPath(file, env)
-): { file: string; args: string[]; verbatim: boolean } | undefined {
+): { file: string; args: string[] } | undefined {
   // BROWSER=none, the usual way to say "never open one" (scripts, tests).
   if (env.BROWSER === "none" || env.SSH_CONNECTION || env.SSH_TTY)
     return undefined
-  if (platform === "darwin")
-    return { file: "open", args: [url], verbatim: false }
-  // start is cmd's own: cmd reads & | < > ^ ( ) as its own, so each is
-  // escaped with ^; "" is start's window title, without which a quoted URL
-  // would be taken for one. A % can't be escaped on cmd's command line (it
-  // would expand %NAME%), so such a URL is only printed; sign-in URLs have none.
+  if (platform === "darwin") return { file: "open", args: [url] }
+  // The URL handler directly, with no shell to read & or % in it.
   if (platform === "win32")
-    return url.includes("%")
-      ? undefined
-      : {
-          file: "cmd",
-          args: ["/c", "start", '""', url.replace(/[&|<>^()]/g, "^$&")],
-          verbatim: true,
-        }
+    return { file: "rundll32", args: ["url.dll,FileProtocolHandler", url] }
   if (!env.DISPLAY && !env.WAYLAND_DISPLAY) return undefined
   if (!installed("xdg-open")) return undefined
-  return { file: "xdg-open", args: [url], verbatim: false }
+  return { file: "xdg-open", args: [url] }
 }

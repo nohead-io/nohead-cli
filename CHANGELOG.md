@@ -9,6 +9,18 @@ release's section is its GitHub release's notes.
 
 ## Unreleased
 
+- **Breaking:** `nohead login` signs the CLI in as an app you approve in the
+  browser: you choose the projects it reaches (some, or all of yours) and
+  whether it may change the schema, and it works within your role there.
+  The browser comes back to the CLI on this machine; where none opens (an
+  SSH session), you paste a code the page shows, or with no terminal either
+  (a coding agent), the agent finishes with `nohead login --code <code>`. One sign-in covers those
+  projects: choose one per command with `--project`, `NOHEAD_PROJECT` or
+  `nohead link`, or none when it reaches only one. Its token refreshes
+  itself, and `nohead logout` revokes it. A project API key piped in (`echo
+$KEY | nohead login`) and `NOHEAD_API_KEY` work as before. An older CLI's
+  browser sign-in stops working once the API moves to this one: update, then
+  sign in again.
 - `webhooks create` says after the signing secret that it won't be shown
   again.
 - `schema pull` writes a field's options in the file's order (`description`

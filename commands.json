@@ -46,15 +46,20 @@
     {
       "name": "login",
       "usage": "[options]",
-      "description": "Sign in with the browser and save an API key for the project you choose; a key piped in is checked and saved as it is (echo $KEY | nohead login)",
+      "description": "Sign in with the browser, choosing the projects and what the CLI may do; a project API key piped in is checked and saved as it is (echo $KEY | nohead login)",
       "arguments": [],
-      "options": [],
+      "options": [
+        {
+          "flags": "--code <code>",
+          "description": "finish a sign-in left waiting with the code its page showed (no browser or terminal here, as for a coding agent)"
+        }
+      ],
       "commands": []
     },
     {
       "name": "logout",
       "usage": "[options]",
-      "description": "Forget the API key saved for the project in use (the key itself stays valid; revoke it in the web app)",
+      "description": "Sign the CLI out of the API in use, or forget the API key saved for the project in use (revoke a key in the web app)",
       "arguments": [],
       "options": [],
       "commands": []

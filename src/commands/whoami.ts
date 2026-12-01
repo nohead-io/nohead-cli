@@ -36,31 +36,35 @@ export function registerWhoami(
       const unused: [string, string][] = unusedLink
         ? [["not used", `${unusedLink} (${choice.source} wins)`]]
         : []
-      printResult(ctx, { ...me, ...source }, () =>
-        me.api_key
-          ? details([
-              ["api key", `${me.api_key.name} (${me.api_key.id})`],
-              ["project", `${project} (from ${describeSource(choice)})`],
-              ...unused,
-              ["scopes", me.api_key.scopes.join(", ")],
-              ...(me.api_key.published_only
-                ? [["records", "published only"] as [string, string]]
-                : []),
-              ["expires", me.api_key.expires_at ?? "never"],
-              ["from", ctx.credentials],
-            ])
-          : details([
-              ["user", me.user?.name ?? me.user?.email],
-              ["email", me.user?.email],
-              ...(project
-                ? [
-                    [
-                      "project",
-                      `${project} (from ${describeSource(choice)})`,
-                    ] as [string, string],
-                  ]
-                : []),
-            ])
+      printResult(
+        ctx,
+        { ...me, ...source, credentials: ctx.credentials },
+        () =>
+          me.api_key
+            ? details([
+                ["api key", `${me.api_key.name} (${me.api_key.id})`],
+                ["project", `${project} (from ${describeSource(choice)})`],
+                ...unused,
+                ["scopes", me.api_key.scopes.join(", ")],
+                ...(me.api_key.published_only
+                  ? [["records", "published only"] as [string, string]]
+                  : []),
+                ["expires", me.api_key.expires_at ?? "never"],
+                ["from", ctx.credentials],
+              ])
+            : details([
+                ["user", me.user?.name ?? me.user?.email],
+                ["email", me.user?.email],
+                ["from", ctx.credentials],
+                ...(project
+                  ? [
+                      [
+                        "project",
+                        `${project} (from ${describeSource(choice)})`,
+                      ] as [string, string],
+                    ]
+                  : []),
+              ])
       )
     })
 }

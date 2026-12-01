@@ -2818,7 +2818,7 @@ describe("saved keys", () => {
     })
     expect(await run(["whoami"], insecure.runtime)).toBe(ExitCode.Usage)
     expect(insecure.err()).toContain(
-      "Refusing to send an API key to http://api.example.com: use https"
+      "Refusing to send credentials to http://api.example.com: use https"
     )
     expect(insecure.requests).toHaveLength(0)
   })
@@ -3044,6 +3044,7 @@ describe("saved keys", () => {
         project_id: PROJECT_ID,
         project_source: "nohead.json",
         link_file: "/work/nohead.json",
+        credentials: "saved key",
       })
 
       const sources = async (argv: string[], vars: Record<string, string>) => {
@@ -3149,7 +3150,10 @@ describe("saved keys", () => {
       const t = testRuntime({ env, files: saved(keys) })
 
       await t.ok(["--project", PROJECT_ID, "logout"])
-      expect(config(t)).toEqual({ keys: { prj_ci: keys.prj_ci } })
+      expect(config(t)).toEqual({
+        keys: { prj_ci: keys.prj_ci },
+        connections: {},
+      })
       expect(t.out()).toContain(
         `Forgot the API key laptop saved for project ${PROJECT_ID}`
       )
@@ -3170,7 +3174,7 @@ describe("saved keys", () => {
         files: saved({ prj_ci: keys.prj_ci }),
       })
       await only.ok(["logout"])
-      expect(config(only)).toEqual({ keys: {} })
+      expect(config(only)).toEqual({ keys: {}, connections: {} })
     })
 
     it("asks which project with several keys and none chosen", async () => {
@@ -3187,7 +3191,7 @@ describe("saved keys", () => {
 
       const none = testRuntime({ env })
       await none.ok(["logout"])
-      expect(none.out()).toContain("No API keys are saved.")
+      expect(none.out()).toContain("Not signed in.")
       expect({ ...t.written, ...none.written }).toEqual({})
     })
   })

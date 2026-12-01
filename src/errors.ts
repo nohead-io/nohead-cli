@@ -76,11 +76,11 @@ export async function unwrapFind<T>(
 }
 
 /**
- * An SDK error as a CliError; anything else is returned as it is. The
- * browser sign-in's endpoints, which the SDK does not call, build their
- * answers into SDK errors to come out the same way.
+ * An SDK error as a CliError; anything else is returned as it is. A
+ * connection's projects list, which the SDK does not call, builds its
+ * answer into an SDK error to come out the same way.
  */
-export function cliError(error: APIError | ConnectionError): CliError
+export function cliError(error: APIError): CliError
 export function cliError(error: unknown): unknown
 export function cliError(error: unknown): unknown {
   if (error instanceof APIError) {
@@ -109,8 +109,20 @@ export function cliError(error: unknown): unknown {
           type: "upload_failed",
           message: error.message,
         })
-  if (error instanceof ConnectionError) return networkError(fetchFailure(error))
+  // A connection's refresh that failed inside the request says so itself.
+  if (error instanceof ConnectionError) {
+    const cause = fetchFailure(error)
+    return cause instanceof CliError ? cause : networkError(cause)
+  }
   return error
+}
+
+/** A sign-in that failed or ended, in the CLI's error shape. */
+export function authError(message: string): CliError {
+  return new CliError(ExitCode.ApiError, {
+    type: "authentication_error",
+    message,
+  })
 }
 
 /** Storage, where files go up and come down, could not be reached. */
@@ -121,7 +133,8 @@ export function storageUnreachable(cause: unknown): CliError {
   })
 }
 
-function networkError(cause: unknown) {
+/** The API could not be reached. */
+export function networkError(cause: unknown): CliError {
   return new CliError(ExitCode.Network, {
     type: "network_error",
     message: `Could not reach the API: ${reason(cause)}`,

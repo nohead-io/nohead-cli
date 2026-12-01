@@ -140,7 +140,8 @@ export function testRuntime({
     sleep: async () => {},
     now: () => new Date("2026-09-27T12:00:00.000Z"),
     openUrl: () => false,
-    hostname: () => "ada-laptop",
+    listenForCallback: async () => undefined,
+    readLine: async () => "",
   }
 
   return {
