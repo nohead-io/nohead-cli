@@ -2,6 +2,7 @@ import { spawn } from "node:child_process"
 import { accessSync, constants } from "node:fs"
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { createInterface } from "node:readline/promises"
 import { delimiter, dirname, join } from "node:path"
 import { text } from "node:stream/consumers"
@@ -56,8 +57,7 @@ export function nodeRuntime(
       }
     },
     listenForCallback: async (state) => {
-      let resolve: (query: URLSearchParams) => void = () => {}
-      const arrived = new Promise<URLSearchParams>((done) => (resolve = done))
+      const arrived = Promise.withResolvers<URLSearchParams>()
       const server = createServer((request, response) => {
         const url = new URL(request.url ?? "/", "http://127.0.0.1")
         if (url.pathname !== "/callback") {
@@ -78,7 +78,7 @@ export function nodeRuntime(
           return
         }
         // Once the page is sent: the CLI may exit right after.
-        response.on("finish", () => resolve(url.searchParams))
+        response.on("finish", () => arrived.resolve(url.searchParams))
         page(200, "Back in the terminal: you can close this tab.")
       })
       try {
@@ -89,18 +89,16 @@ export function nodeRuntime(
       } catch {
         return undefined
       }
-      const address = server.address()
-      const port = typeof address === "object" && address ? address.port : 0
+      const { port } = server.address() as AddressInfo
       return {
         redirectUri: `http://127.0.0.1:${port}/callback`,
         next: (timeoutMs) =>
           Promise.race([
-            arrived,
-            // Unreferenced: it mustn't keep the CLI running once done.
+            arrived.promise,
+            // Unreferenced: it mustn't keep the CLI running once done. The
+            // caller says what timed out.
             setTimeout(timeoutMs, undefined, { ref: false }).then(() => {
-              throw new Error(
-                "The browser didn't come back in time; run nohead login again"
-              )
+              throw new Error("Timed out")
             }),
           ]),
         // Stops listening; the page it answered with still reaches the

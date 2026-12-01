@@ -113,17 +113,13 @@ describe("listenForCallback", () => {
 })
 
 describe("readLine", () => {
-  it("gives nothing when the input ends before a line", async () => {
+  it.each([
+    ["gives nothing when the input ends before a line", "", ""],
+    ["takes a last line that ends without a newline", "ABCD-1234", "ABCD-1234"],
+  ])("%s", async (_, typed, line) => {
     const input = new PassThrough()
-    input.end()
+    input.end(typed)
 
-    expect(await nodeRuntime(input).readLine("Code: ")).toBe("")
-  })
-
-  it("takes a last line that ends without a newline", async () => {
-    const input = new PassThrough()
-    input.end("ABCD-1234")
-
-    expect(await nodeRuntime(input).readLine("Code: ")).toBe("ABCD-1234")
+    expect(await nodeRuntime(input).readLine("Code: ")).toBe(line)
   })
 })

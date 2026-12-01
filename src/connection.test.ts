@@ -39,11 +39,18 @@ const project = (id: string) => ({
 
 function signedIn(
   routes: Record<string, Handler>,
-  expiresIn = 3_600_000,
-  files: Record<string, Uint8Array> = {}
+  {
+    expiresIn = 3_600_000,
+    files = {},
+    env = {},
+  }: {
+    expiresIn?: number
+    files?: Record<string, Uint8Array>
+    env?: Record<string, string>
+  } = {}
 ) {
   return testRuntime({
-    env: { HOME },
+    env: { HOME, ...env },
     files: {
       [CONFIG]: JSON.stringify({
         keys: {},
@@ -59,28 +66,32 @@ const listCollections = () =>
   contractResponse("collections_list", page([collection()]))
 
 describe("a connection", () => {
-  it("sends its token, and the project a command works in", async () => {
-    const t = signedIn({
-      [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections,
-    })
+  // Collections by slug, everywhere (records list takes one): every
+  // request names the project in use, not only the project's own.
+  it.each([
+    [
+      "the project's own",
+      `GET /v1/projects/${PROJECT_ID}/collections`,
+      listCollections,
+      ["collections", "list"],
+    ],
+    [
+      "a collection's by slug",
+      "GET /v1/collections/posts/records",
+      () => contractResponse("records_list", page([])),
+      ["records", "list", "posts"],
+    ],
+  ])(
+    "sends its token and the project in use on %s request",
+    async (_, route, handler, command) => {
+      const t = signedIn({ [route]: handler })
 
-    await t.ok(["--project", PROJECT_ID, "collections", "list"])
+      await t.ok(["--project", PROJECT_ID, ...command])
 
-    expect(t.requests[0].headers.get("Authorization")).toBe("Bearer access-1")
-    expect(t.requests[0].headers.get("Nohead-Project")).toBe(PROJECT_ID)
-  })
-
-  // Collections by slug, everywhere: records list takes one.
-  it("names the project in use on every request, not only the project's own", async () => {
-    const t = signedIn({
-      "GET /v1/collections/posts/records": () =>
-        contractResponse("records_list", page([])),
-    })
-
-    await t.ok(["--project", PROJECT_ID, "records", "list", "posts"])
-
-    expect(t.requests[0].headers.get("Nohead-Project")).toBe(PROJECT_ID)
-  })
+      expect(t.requests[0].headers.get("Authorization")).toBe("Bearer access-1")
+      expect(t.requests[0].headers.get("Nohead-Project")).toBe(PROJECT_ID)
+    }
+  )
 
   it("works in its only project when none is chosen", async () => {
     const t = signedIn({
@@ -123,7 +134,7 @@ describe("a connection", () => {
           }),
         [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections,
       },
-      30_000
+      { expiresIn: 30_000 }
     )
 
     await t.ok(["--project", PROJECT_ID, "collections", "list"])
@@ -147,7 +158,7 @@ describe("a connection", () => {
   it("takes the tokens another CLI saved meanwhile, instead of refreshing", async () => {
     const t = signedIn(
       { [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections },
-      30_000
+      { expiresIn: 30_000 }
     )
     const readFile = t.runtime.readFile
     let reads = 0
@@ -189,7 +200,7 @@ describe("a connection", () => {
           }),
         [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections,
       },
-      30_000
+      { expiresIn: 30_000 }
     )
     const readFile = t.runtime.readFile
     let reads = 0
@@ -214,7 +225,7 @@ describe("a connection", () => {
   })
 
   it("never signs back in when signed out meanwhile", async () => {
-    const t = signedIn({}, 30_000)
+    const t = signedIn({}, { expiresIn: 30_000 })
     const readFile = t.runtime.readFile
     let reads = 0
     t.runtime.readFile = async (path) =>
@@ -246,12 +257,31 @@ describe("a connection", () => {
         },
         [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections,
       },
-      30_000
+      { expiresIn: 30_000 }
     )
 
     await t.ok(["--project", PROJECT_ID, "collections", "list"])
 
     expect(attempts).toBe(2)
+  })
+
+  it("says once that it couldn't reach the API when the refresh before finding the project can't", async () => {
+    const t = signedIn(
+      {
+        "POST /oauth/token": () => {
+          throw new TypeError("fetch failed")
+        },
+      },
+      { expiresIn: 30_000 }
+    )
+
+    expect(await run(["--json", "collections", "list"], t.runtime)).toBe(
+      ExitCode.Network
+    )
+
+    expect(JSON.parse(t.err()).error.message).toBe(
+      "Could not reach the API: fetch failed"
+    )
   })
 
   it("says to sign in again when the refresh is refused", async () => {
@@ -267,7 +297,7 @@ describe("a connection", () => {
             { status: 400 }
           ),
       },
-      30_000
+      { expiresIn: 30_000 }
     )
 
     expect(
@@ -283,7 +313,10 @@ describe("a connection", () => {
     [503, Response.json({ error: "server_error" }, { status: 503 })],
     [429, new Response("Slow down", { status: 429 })],
   ])("says to try again when the refresh gets a %i", async (status, answer) => {
-    const t = signedIn({ "POST /oauth/token": () => answer.clone() }, 30_000)
+    const t = signedIn(
+      { "POST /oauth/token": () => answer.clone() },
+      { expiresIn: 30_000 }
+    )
 
     expect(
       await run(["--project", PROJECT_ID, "collections", "list"], t.runtime)
@@ -318,8 +351,7 @@ describe("a connection", () => {
         [`POST /v1/assets/${asset().id}/complete`]: () =>
           contractResponse("assets_complete", asset("ready")),
       },
-      3_600_000,
-      { "cover.png": new Uint8Array([1, 2, 3]) }
+      { files: { "cover.png": new Uint8Array([1, 2, 3]) } }
     )
 
     await t.ok(["--project", PROJECT_ID, "assets", "upload", "cover.png"])
@@ -367,61 +399,46 @@ describe("a connection", () => {
     expect(json.json()).toMatchObject({ credentials: "browser sign-in" })
   })
 
-  it("asks which API when signed in to several, and none is named", async () => {
-    const t = testRuntime({
-      env: { HOME },
-      files: {
-        [CONFIG]: JSON.stringify({
-          keys: {},
-          connections: {
-            [API]: saved(3_600_000),
-            "https://other.test": saved(3_600_000),
-          },
-        }),
-      },
-    })
+  it.each([
+    [
+      ["--project", PROJECT_ID, "collections", "list"],
+      "Signed in to several APIs: set NOHEAD_API_URL to the one to use",
+    ],
+    [
+      ["logout"],
+      "Signed in to several APIs: set NOHEAD_API_URL to the one to sign out of",
+    ],
+  ])(
+    "asks which API when signed in to several, and none is named: %j",
+    async (command, message) => {
+      const t = testRuntime({
+        env: { HOME },
+        files: {
+          [CONFIG]: JSON.stringify({
+            keys: {},
+            connections: {
+              [API]: saved(3_600_000),
+              "https://other.test": saved(3_600_000),
+            },
+          }),
+        },
+      })
 
-    expect(
-      await run(["--project", PROJECT_ID, "collections", "list"], t.runtime)
-    ).toBe(ExitCode.Usage)
+      expect(await run(command, t.runtime)).toBe(ExitCode.Usage)
 
-    expect(t.err()).toContain("Signed in to several APIs: set NOHEAD_API_URL")
-  })
+      expect(t.err()).toContain(message)
+    }
+  )
 
   it("signs out even with NOHEAD_API_KEY set", async () => {
-    const t = testRuntime({
-      env: { HOME, NOHEAD_API_KEY: "nohead_sk_test0000000_secret" },
-      files: {
-        [CONFIG]: JSON.stringify({
-          keys: {},
-          connections: { [API]: saved(3_600_000) },
-        }),
-      },
-      routes: { "POST /oauth/revoke": () => Response.json({}) },
-    })
+    const t = signedIn(
+      { "POST /oauth/revoke": () => Response.json({}) },
+      { env: { NOHEAD_API_KEY: "nohead_sk_test0000000_secret" } }
+    )
 
     await t.ok(["logout"])
 
     expect(JSON.parse(t.text(CONFIG)).connections).toEqual({})
-  })
-
-  it("asks which API to sign out of when signed in to several", async () => {
-    const t = testRuntime({
-      env: { HOME },
-      files: {
-        [CONFIG]: JSON.stringify({
-          keys: {},
-          connections: {
-            [API]: saved(3_600_000),
-            "https://other.test": saved(3_600_000),
-          },
-        }),
-      },
-    })
-
-    expect(await run(["logout"], t.runtime)).toBe(ExitCode.Usage)
-
-    expect(t.err()).toContain("set NOHEAD_API_URL to the one to sign out of")
   })
 
   it("signs out without undoing what was saved while it revoked", async () => {

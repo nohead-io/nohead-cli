@@ -6,6 +6,7 @@ import {
   readConfig,
   savedConnection,
   savedKey,
+  signedInToSeveralApis,
   writeConfig,
 } from "../config.ts"
 import {
@@ -121,10 +122,7 @@ export function registerLogin(program: Command, context: () => CommandContext) {
         )
         return
       }
-      if (
-        !envVar(runtime.env, "NOHEAD_API_URL") &&
-        Object.keys(config.connections).length > 1
-      )
+      if (signedInToSeveralApis(config, envVar(runtime.env, "NOHEAD_API_URL")))
         throw usageError(
           "Signed in to several APIs: set NOHEAD_API_URL to the one to sign out of"
         )

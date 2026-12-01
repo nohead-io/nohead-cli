@@ -1,21 +1,24 @@
-import {
-  APIError,
-  ConnectionError,
-  Nohead,
-  type RequestOptions,
-} from "@nohead/sdk"
+import { APIError, Nohead, type RequestOptions } from "@nohead/sdk"
 
 import {
   connectionFor,
   readConfig,
   savedConnection,
   savedKey,
+  signedInToSeveralApis,
   writeConfig,
   type ConfigFile,
   type SavedKey,
 } from "./config.ts"
 import { refreshConnection, type SavedConnection } from "./oauth-login.ts"
-import { CliError, cliError, ExitCode, unwrap } from "./errors.ts"
+import {
+  authError,
+  CliError,
+  cliError,
+  ExitCode,
+  networkError,
+  unwrap,
+} from "./errors.ts"
 import { isObject } from "./input.ts"
 import {
   chooseProject,
@@ -28,6 +31,11 @@ import { VERSION } from "./version.ts"
 export const DEFAULT_API_URL = "https://api.nohead.io"
 
 export const origin = (url: string) => URL.parse(url)?.origin ?? url
+
+/** An API URL without its trailing slashes, to append paths to. */
+export function apiBase(url: string): string {
+  return url.replace(/\/+$/, "")
+}
 
 /**
  * API keys travel over https, except to this machine or a development host
@@ -140,8 +148,6 @@ export interface CommandContext {
   baseUrl: string
   /** Where the credentials come from, for `whoami`. */
   credentials: string
-  /** The browser sign-in's connection in use, if one is. */
-  connection?: SavedConnection
   /**
    * The project to work in: --project, $NOHEAD_PROJECT, nohead.json, the
    * only saved key's, or NOHEAD_API_KEY's own.
@@ -292,11 +298,7 @@ export function createContext(
   const refresh = async (stale: SavedConnection) => {
     const saved = savedConnection(await readConfig(runtime), stale.api_url)
     // Signed out meanwhile (nohead logout): never sign back in.
-    if (!saved)
-      throw new CliError(ExitCode.ApiError, {
-        type: "authentication_error",
-        message: "Signed out; run nohead login to sign in again",
-      })
+    if (!saved) throw authError("Signed out; run nohead login to sign in again")
     if (saved.refresh_token !== stale.refresh_token && !expiring(saved))
       return saved
     const fresh = await refreshConnection(runtime, saved)
@@ -354,18 +356,14 @@ export function createContext(
       requireSecureUrl(baseUrl)
       return "connection" // replaced by connectionFetch
     }
+    const chosen = projectChoice()
     // No key for the project, and connections to several APIs: which one?
-    if (
-      !apiUrl &&
-      !savedKey(config(), projectChoice()?.project ?? "") &&
-      Object.keys(config().connections).length > 1
-    )
+    if (!saved && signedInToSeveralApis(config(), apiUrl))
       throw new CliError(ExitCode.Usage, {
         type: "invalid_request",
         message:
           "Signed in to several APIs: set NOHEAD_API_URL to the one to use",
       })
-    const chosen = projectChoice()
     if (!chosen) {
       throw new CliError(ExitCode.Usage, {
         type: "invalid_request",
@@ -399,7 +397,7 @@ export function createContext(
       if (connection) {
         requireSecureUrl(baseUrl)
         const response = await connectionFetch(undefined)(
-          `${baseUrl.replace(/\/+$/, "")}/v1/projects?limit=2`,
+          `${apiBase(baseUrl)}/v1/projects?limit=2`,
           {
             headers: {
               Accept: "application/json",
@@ -407,9 +405,8 @@ export function createContext(
             },
           }
         ).catch((cause: unknown) => {
-          throw cliError(
-            new ConnectionError(`Could not reach ${baseUrl}`, { cause })
-          )
+          // A refresh that couldn't reach the API already says so.
+          throw cause instanceof CliError ? cause : networkError(cause)
         })
         const body: unknown = await response.json().catch(() => undefined)
         const projects =
@@ -481,7 +478,6 @@ export function createContext(
     },
     baseUrl,
     credentials,
-    connection,
     projectId,
     projectChoice,
     savedProjectChoice: () => choose(false),

@@ -97,6 +97,17 @@ export function connectionFor(
   return apis.length === 1 ? config.connections[apis[0]] : undefined
 }
 
+/**
+ * Signed in to several APIs with none named (NOHEAD_API_URL): which one to
+ * use is for the person to say.
+ */
+export function signedInToSeveralApis(
+  config: ConfigFile,
+  apiUrl: string | undefined
+): boolean {
+  return !apiUrl && Object.keys(config.connections).length > 1
+}
+
 /** The connection saved for an API, if any (own properties only). */
 export function savedConnection(
   config: ConfigFile,

@@ -62,8 +62,6 @@ export function describeSource({ source, linkFile }: ProjectChoice): string {
       return linkFile ?? source
     case "only_saved_key":
       return "the only saved key"
-    case "connection":
-      return "your only project"
     default:
       return source
   }

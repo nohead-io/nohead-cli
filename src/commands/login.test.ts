@@ -37,6 +37,14 @@ const tokens = () =>
     created_at: 0,
   })
 
+/** A sign-in left waiting for its code at `api`, until `expiresAt`. */
+const waitingLogin = (api: string, expiresAt: string) => ({
+  api_url: api,
+  code_verifier: "v",
+  redirect_uri: `${api}/oauth/cli/code`,
+  expires_at: expiresAt,
+})
+
 /**
  * `nohead login` at a terminal against a stubbed OAuth server. With
  * `back`, a browser opens and comes back to the loopback port with that
@@ -187,14 +195,7 @@ describe("login in the browser", () => {
     ["nothing is waiting", {}, "No sign-in is waiting for a code"],
     [
       "the sign-in expired",
-      {
-        [API]: {
-          api_url: API,
-          code_verifier: "v",
-          redirect_uri: `${API}/oauth/cli/code`,
-          expires_at: "2026-09-27T11:59:00.000Z",
-        },
-      },
+      { [API]: waitingLogin(API, "2026-09-27T11:59:00.000Z") },
       "That sign-in has expired",
     ],
   ])("refuses --code when %s", async (_, pending, message) => {
@@ -305,12 +306,10 @@ describe("login in the browser", () => {
           keys: {},
           connections: {},
           pending: {
-            "https://elsewhere.test": {
-              api_url: "https://elsewhere.test",
-              code_verifier: "v",
-              redirect_uri: "https://elsewhere.test/oauth/cli/code",
-              expires_at: "2000-01-01T00:00:00.000Z",
-            },
+            "https://elsewhere.test": waitingLogin(
+              "https://elsewhere.test",
+              "2000-01-01T00:00:00.000Z"
+            ),
           },
         }),
       },
