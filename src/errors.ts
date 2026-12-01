@@ -109,7 +109,11 @@ export function cliError(error: unknown): unknown {
           type: "upload_failed",
           message: error.message,
         })
-  if (error instanceof ConnectionError) return networkError(fetchFailure(error))
+  // A connection's refresh that failed inside the request says so itself.
+  if (error instanceof ConnectionError) {
+    const cause = fetchFailure(error)
+    return cause instanceof CliError ? cause : networkError(cause)
+  }
   return error
 }
 

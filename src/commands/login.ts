@@ -101,11 +101,20 @@ export function registerLogin(program: Command, context: () => CommandContext) {
       const ctx = context()
       const { runtime } = ctx
       const config = ctx.config()
-      // Whatever NOHEAD_API_KEY says: signing out is about the saved one.
-      const connection = connectionFor(
-        config,
-        envVar(runtime.env, "NOHEAD_API_URL")
-      )
+      // What commands use, whatever NOHEAD_API_KEY says: the key saved for
+      // the project in use, or else the connection.
+      // A nohead.json that can't be read leaves the connection to sign out of.
+      let project: string | undefined
+      try {
+        project = ctx.savedProjectChoice()?.project
+      } catch (error) {
+        if (!connectionFor(config, envVar(runtime.env, "NOHEAD_API_URL")))
+          throw error
+      }
+      const key = project ? savedKey(config, project) : undefined
+      const connection = key
+        ? undefined
+        : connectionFor(config, envVar(runtime.env, "NOHEAD_API_URL"))
       if (connection) {
         const revoked = await revokeConnection(runtime, connection)
         // As it is now: a command may have saved refreshed tokens meanwhile.
@@ -122,12 +131,13 @@ export function registerLogin(program: Command, context: () => CommandContext) {
         )
         return
       }
-      if (signedInToSeveralApis(config, envVar(runtime.env, "NOHEAD_API_URL")))
+      if (
+        !key &&
+        signedInToSeveralApis(config, envVar(runtime.env, "NOHEAD_API_URL"))
+      )
         throw usageError(
           "Signed in to several APIs: set NOHEAD_API_URL to the one to sign out of"
         )
-      const project = ctx.savedProjectChoice()?.project
-      const key = project ? savedKey(config, project) : undefined
       if (project && key) {
         const latest = await readConfig(runtime)
         delete latest.keys[project]

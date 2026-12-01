@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest"
 import { run } from "./cli.ts"
 import { ExitCode } from "./errors.ts"
 import { contractResponse } from "./test/contract.ts"
-import { asset, collection, PROJECT_ID } from "./test/fixtures.ts"
+import {
+  asset,
+  collection,
+  COLLECTION_ID,
+  PROJECT_ID,
+} from "./test/fixtures.ts"
 import { testRuntime, type Handler } from "./test/runtime.ts"
 
 // Commands with the browser sign-in's connection (`nohead login`): its token,
@@ -45,7 +50,7 @@ function signedIn(
     env = {},
   }: {
     expiresIn?: number
-    files?: Record<string, Uint8Array>
+    files?: Record<string, string | Uint8Array>
     env?: Record<string, string>
   } = {}
 ) {
@@ -120,6 +125,41 @@ describe("a connection", () => {
     expect(await run(["collections", "list"], t.runtime)).toBe(ExitCode.Usage)
 
     expect(t.err()).toContain("You can reach several projects")
+  })
+
+  // A slug resolves only in a named project; an ID anywhere.
+  const severalProjects = () =>
+    contractResponse(
+      "projects_list",
+      page([project(PROJECT_ID), project("prj_01J9ZQ3F8X5W2K7M4N6P0R1S2V")])
+    )
+
+  it.each(["posts", "col_archive"])(
+    "asks which project before naming a collection by slug (%s), when it reaches several",
+    async (slug) => {
+      const t = signedIn({ "GET /v1/projects": severalProjects })
+
+      expect(await run(["records", "list", slug], t.runtime)).not.toBe(
+        ExitCode.Success
+      )
+
+      expect(t.err()).toContain("You can reach several projects")
+      expect(
+        t.requests.map((request) => new URL(request.url).pathname)
+      ).toEqual(["/v1/projects"])
+    }
+  )
+
+  it("names a collection by ID without a project, when it reaches several", async () => {
+    const t = signedIn({
+      "GET /v1/projects": severalProjects,
+      [`GET /v1/collections/${COLLECTION_ID}/records`]: () =>
+        contractResponse("records_list", page([])),
+    })
+
+    await t.ok(["records", "list", COLLECTION_ID])
+
+    expect(t.requests.at(-1)?.headers.get("Nohead-Project")).toBeNull()
   })
 
   it("refreshes its token a minute before it expires, once, and saves the new one", async () => {
@@ -242,6 +282,42 @@ describe("a connection", () => {
     expect(t.written[CONFIG]).toBeUndefined()
   })
 
+  it.each([
+    ["a sign-out", {}],
+    [
+      "a new sign-in",
+      { [API]: { ...saved(3_600_000), refresh_token: "refresh-9" } },
+    ],
+  ])(
+    "never saves its refresh over %s made while it refreshed",
+    async (_, connections) => {
+      const t = signedIn(
+        {
+          "POST /oauth/token": () =>
+            Response.json({
+              access_token: "access-2",
+              refresh_token: "refresh-2",
+              expires_in: 3600,
+              token_type: "Bearer",
+            }),
+          [`GET /v1/projects/${PROJECT_ID}/collections`]: listCollections,
+        },
+        { expiresIn: 30_000 }
+      )
+      const readFile = t.runtime.readFile
+      let reads = 0
+      // The read after the refresh finds what was saved meanwhile.
+      t.runtime.readFile = async (path) =>
+        path === CONFIG && reads++ > 1
+          ? JSON.stringify({ keys: {}, connections })
+          : readFile(path)
+
+      await t.ok(["--project", PROJECT_ID, "collections", "list"])
+
+      expect(t.written[CONFIG]).toBeUndefined()
+    }
+  )
+
   it("refreshes again on a retry after a refresh that couldn't reach the API", async () => {
     let attempts = 0
     const t = signedIn(
@@ -265,24 +341,33 @@ describe("a connection", () => {
     expect(attempts).toBe(2)
   })
 
-  it("says once that it couldn't reach the API when the refresh before finding the project can't", async () => {
-    const t = signedIn(
-      {
-        "POST /oauth/token": () => {
-          throw new TypeError("fetch failed")
+  // Its own message, once: not wrapped again by the project's lookup or
+  // the SDK.
+  it.each([
+    ["before finding the project", ["--json", "collections", "list"]],
+    [
+      "in a request",
+      ["--json", "--project", PROJECT_ID, "collections", "list"],
+    ],
+  ])(
+    "says once that it couldn't reach the API when the refresh %s can't",
+    async (_, command) => {
+      const t = signedIn(
+        {
+          "POST /oauth/token": () => {
+            throw new TypeError("fetch failed")
+          },
         },
-      },
-      { expiresIn: 30_000 }
-    )
+        { expiresIn: 30_000 }
+      )
 
-    expect(await run(["--json", "collections", "list"], t.runtime)).toBe(
-      ExitCode.Network
-    )
+      expect(await run(command, t.runtime)).toBe(ExitCode.Network)
 
-    expect(JSON.parse(t.err()).error.message).toBe(
-      "Could not reach the API: fetch failed"
-    )
-  })
+      expect(JSON.parse(t.err()).error.message).toBe(
+        "Could not reach the API: fetch failed"
+      )
+    }
+  )
 
   it("says to sign in again when the refresh is refused", async () => {
     const t = signedIn(
@@ -429,6 +514,45 @@ describe("a connection", () => {
       expect(t.err()).toContain(message)
     }
   )
+
+  // As commands choose: the project's key over the connection.
+  it("forgets the project's key, never the connection to another API", async () => {
+    const t = signedIn(
+      {},
+      {
+        files: {
+          [CONFIG]: JSON.stringify({
+            keys: {
+              [PROJECT_ID]: {
+                api_key: "nohead_sk_x",
+                api_url: "https://api.example.com",
+              },
+            },
+            connections: { [API]: saved(3_600_000) },
+          }),
+        },
+      }
+    )
+
+    await t.ok(["--project", PROJECT_ID, "logout"])
+
+    expect(t.requests).toHaveLength(0)
+    expect(JSON.parse(t.text(CONFIG))).toEqual({
+      keys: {},
+      connections: { [API]: saved(3_600_000) },
+    })
+  })
+
+  it("signs out of the connection even when nohead.json can't be read", async () => {
+    const t = signedIn(
+      { "POST /oauth/revoke": () => Response.json({}) },
+      { files: { "/work/nohead.json": "{" } }
+    )
+
+    await t.ok(["logout"])
+
+    expect(JSON.parse(t.text(CONFIG)).connections).toEqual({})
+  })
 
   it("signs out even with NOHEAD_API_KEY set", async () => {
     const t = signedIn(

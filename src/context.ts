@@ -32,6 +32,16 @@ export const DEFAULT_API_URL = "https://api.nohead.io"
 
 export const origin = (url: string) => URL.parse(url)?.origin ?? url
 
+/** The SDK's own per-attempt timeout, for the requests the CLI makes itself. */
+const REQUEST_TIMEOUT_MS = 60_000
+
+/**
+ * A request that names a collection by its slug: lowercase only, where an
+ * ID (`col_01J9…`) has capitals.
+ */
+const bySlug = (url: string) =>
+  /^\/v1\/collections\/[a-z][a-z0-9_-]*(?:\/|$)/.test(new URL(url).pathname)
+
 /** An API URL without its trailing slashes, to append paths to. */
 export function apiBase(url: string): string {
   return url.replace(/\/+$/, "")
@@ -302,9 +312,16 @@ export function createContext(
     if (saved.refresh_token !== stale.refresh_token && !expiring(saved))
       return saved
     const fresh = await refreshConnection(runtime, saved)
+    // Saved only over what it refreshed: a sign-in or sign-out meanwhile
+    // stands (this command still uses its token).
     const latest = await readConfig(runtime)
-    latest.connections[origin(fresh.api_url)] = fresh
-    await writeConfig(runtime, latest)
+    if (
+      savedConnection(latest, fresh.api_url)?.refresh_token ===
+      saved.refresh_token
+    ) {
+      latest.connections[origin(fresh.api_url)] = fresh
+      await writeConfig(runtime, latest)
+    }
     return fresh
   }
   const accessToken = async () => {
@@ -324,25 +341,39 @@ export function createContext(
     async (input, init) => {
       const request = new Request(input, init)
       if (origin(request.url) !== origin(baseUrl)) return fetch(request)
+      // The CLI's own refusal, as the API's answer the SDK reports: a
+      // refused refresh as a 401 and a usage error as a 400, without
+      // retrying; one that failed for now (an outage, a rate limit) as a
+      // 503, which the SDK retries after a while. Unreachable: thrown.
+      const answer = (error: unknown) => {
+        if (!(error instanceof CliError) || error.exitCode === ExitCode.Network)
+          throw error
+        const { type, message } = error.body
+        const status =
+          type === "authentication_error"
+            ? 401
+            : error.exitCode === ExitCode.Usage
+              ? 400
+              : 503
+        return Response.json({ error: { type, message } }, { status })
+      }
       let token: string
       try {
         token = await accessToken()
       } catch (error) {
-        // A refused refresh is the API's answer, as a 401: the SDK reports
-        // it without retrying. One that failed for now (an outage, a rate
-        // limit) is a 503, which the SDK retries after a while.
-        if (error instanceof CliError && error.exitCode !== ExitCode.Network)
-          return Response.json(
-            { error: { type: error.body.type, message: error.body.message } },
-            { status: error.body.type === "authentication_error" ? 401 : 503 }
-          )
-        throw error
+        return answer(error)
       }
       request.headers.set("Authorization", `Bearer ${token}`)
-      const named =
-        project === "in use"
-          ? await projectId().catch(() => undefined)
-          : project?.id
+      let named = project === "in use" ? undefined : project?.id
+      if (project === "in use") {
+        try {
+          named = await projectId()
+        } catch (error) {
+          // A collection's slug resolves only in the project named: there,
+          // which project is the command's question, never a 404.
+          if (bySlug(request.url)) return answer(error)
+        }
+      }
       if (named) request.headers.set("Nohead-Project", named)
       return fetch(request)
     }
@@ -399,6 +430,8 @@ export function createContext(
         const response = await connectionFetch(undefined)(
           `${apiBase(baseUrl)}/v1/projects?limit=2`,
           {
+            // As long as the SDK gives a request, the body included.
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
             headers: {
               Accept: "application/json",
               "Nohead-Client": `cli/${VERSION}`,
@@ -408,7 +441,12 @@ export function createContext(
           // A refresh that couldn't reach the API already says so.
           throw cause instanceof CliError ? cause : networkError(cause)
         })
-        const body: unknown = await response.json().catch(() => undefined)
+        const body: unknown = await response.json().catch((error: unknown) => {
+          // Cut off by the timeout: the API stopped answering.
+          if (error instanceof Error && error.name === "TimeoutError")
+            throw networkError(error)
+          return undefined
+        })
         const projects =
           isObject(body) && Array.isArray(body.data)
             ? (body.data as { id: string }[])
