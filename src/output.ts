@@ -1,3 +1,5 @@
+import { styleText } from "node:util"
+
 import type { CommandContext } from "./context.ts"
 import type { ErrorBody } from "./errors.ts"
 
@@ -26,6 +28,30 @@ export function escapeC1(text: string): string {
   )
 }
 
+type Format = Parameters<typeof styleText>[0]
+
+/**
+ * Text for a terminal in parts, some of them styled: colored only where the
+ * stream shows colors, and every part made safe (forTerminal) first.
+ */
+export type Styled = (string | { text: string; format: Format })[]
+
+/** A styled part of Styled text. */
+export const styled = (format: Format, text: string) => ({ text, format })
+
+function render(text: string | Styled, colors: boolean): string {
+  if (typeof text === "string") return forTerminal(text)
+  return text
+    .map((part) => {
+      if (typeof part === "string") return forTerminal(part)
+      const safe = forTerminal(part.text)
+      return colors
+        ? styleText(part.format, safe, { validateStream: false })
+        : safe
+    })
+    .join("")
+}
+
 /** JSON for output, files included: C1-escaped (escapeC1). */
 export function toJson(value: unknown, indent?: number): string {
   return escapeC1(JSON.stringify(value, null, indent))
@@ -43,16 +69,21 @@ export function toJsonLines(values: unknown[]): string {
 export function printResult(
   { runtime, options }: CommandContext,
   data: unknown,
-  human: () => string
+  human: () => string | Styled
 ) {
   runtime.stdout(
-    options.json ? `${toJson(data, 2)}\n` : `${forTerminal(human())}\n`
+    options.json
+      ? `${toJson(data, 2)}\n`
+      : `${render(human(), runtime.colors.stdout)}\n`
   )
 }
 
 /** Progress and summaries for humans; never mixed into stdout. */
-export function printNotice({ runtime }: CommandContext, message: string) {
-  runtime.stderr(`${forTerminal(message)}\n`)
+export function printNotice(
+  { runtime }: CommandContext,
+  message: string | Styled
+) {
+  runtime.stderr(`${render(message, runtime.colors.stderr)}\n`)
 }
 
 export function printError(
@@ -65,14 +96,15 @@ export function printError(
     return
   }
 
-  const lines = [`Error: ${error.message}`]
+  const lines: Styled = [styled(["bold", "red"], "Error:"), ` ${error.message}`]
   for (const detail of error.details ?? []) {
     lines.push(
-      `  - ${detail.field ? `${detail.field}: ` : ""}${detail.message}`
+      `\n  - ${detail.field ? `${detail.field}: ` : ""}${detail.message}`
     )
   }
-  if (error.request_id) lines.push(`Request ID: ${error.request_id}`)
-  runtime.stderr(`${forTerminal(lines.join("\n"))}\n`)
+  if (error.request_id)
+    lines.push("\n", styled("dim", `Request ID: ${error.request_id}`))
+  runtime.stderr(`${render(lines, runtime.colors.stderr)}\n`)
 }
 
 /** A count with its noun: "1 record", "2 records". */

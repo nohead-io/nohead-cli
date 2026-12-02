@@ -133,6 +133,7 @@ export function testRuntime({
     },
     readStdin: async () => stdin,
     stdinIsTTY: false,
+    colors: { stdout: false, stderr: false },
     writePrivateFile: async (path, content) => {
       written[path] = content
       files[path] = content

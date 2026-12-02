@@ -96,16 +96,35 @@ describe("browserCommand", () => {
 })
 
 describe("listenForCallback", () => {
+  const FINISH = "https://api.test/oauth/cli/finish"
+  const visit = (url: string) => fetch(url, { redirect: "manual" })
+
   it("answers another sign-in's page with an error, and keeps waiting for its own", async () => {
-    const callback = (await nodeRuntime().listenForCallback("mine"))!
+    const callback = (await nodeRuntime().listenForCallback("mine", FINISH))!
     try {
-      const other = await fetch(`${callback.redirectUri}?code=c&state=theirs`)
-      const own = await fetch(`${callback.redirectUri}?code=c&state=mine`)
+      const other = await visit(`${callback.redirectUri}?code=c&state=theirs`)
+      const own = await visit(`${callback.redirectUri}?code=c&state=mine`)
 
       expect(other.status).toBe(400)
       expect(await other.text()).toContain("another sign-in")
-      expect(own.status).toBe(200)
-      expect((await callback.next(1_000)).get("state")).toBe("mine")
+      // On to the finish page, without the code.
+      expect(own.status).toBe(303)
+      expect(own.headers.get("location")).toBe(FINISH)
+      expect((await callback.next(1_000)).get("code")).toBe("c")
+    } finally {
+      callback.close()
+    }
+  })
+
+  it("sends the browser on with OAuth's error", async () => {
+    const callback = (await nodeRuntime().listenForCallback("mine", FINISH))!
+    try {
+      const own = await visit(
+        `${callback.redirectUri}?error=access_denied&state=mine`
+      )
+
+      expect(own.headers.get("location")).toBe(`${FINISH}?error=access_denied`)
+      expect((await callback.next(1_000)).get("error")).toBe("access_denied")
     } finally {
       callback.close()
     }
