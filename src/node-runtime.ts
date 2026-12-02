@@ -28,6 +28,10 @@ export function nodeRuntime(
     },
     readStdin: () => text(process.stdin),
     stdinIsTTY: Boolean(process.stdin.isTTY),
+    colors: {
+      stdout: showsColors(process.stdout),
+      stderr: showsColors(process.stderr),
+    },
     // Written to a temporary file and renamed, so an interrupted write never
     // leaves a truncated config (the file holds every saved API key).
     writePrivateFile: async (path, content) => {
@@ -56,7 +60,7 @@ export function nodeRuntime(
         return false // the URL is printed for the person anyway
       }
     },
-    listenForCallback: async (state) => {
+    listenForCallback: async (state, finishUrl) => {
       const arrived = Promise.withResolvers<URLSearchParams>()
       const server = createServer((request, response) => {
         const url = new URL(request.url ?? "/", "http://127.0.0.1")
@@ -64,22 +68,23 @@ export function nodeRuntime(
           response.writeHead(404).end()
           return
         }
-        const page = (status: number, message: string) =>
-          response
-            .writeHead(status, { "Content-Type": "text/plain; charset=utf-8" })
-            .end(message)
         // Another sign-in's page (an old tab, or another site's): this one
         // keeps waiting for its own.
         if (url.searchParams.get("state") !== state) {
-          page(
-            400,
-            "This page belongs to another sign-in: go back to the terminal."
-          )
+          response
+            .writeHead(400, { "Content-Type": "text/plain; charset=utf-8" })
+            .end(
+              "This page belongs to another sign-in: go back to the terminal."
+            )
           return
         }
-        // Once the page is sent: the CLI may exit right after.
+        // On to the web app's page saying to finish here: never the code.
+        const finish = new URL(finishUrl)
+        const error = url.searchParams.get("error")
+        if (error) finish.searchParams.set("error", error)
+        // Once the answer is sent: the CLI may exit right after.
         response.on("finish", () => arrived.resolve(url.searchParams))
-        page(200, "Back in the terminal: you can close this tab.")
+        response.writeHead(303, { Location: finish.toString() }).end()
       })
       try {
         await new Promise<void>((done, fail) => {
@@ -126,6 +131,14 @@ export function nodeRuntime(
       }
     },
   }
+}
+
+/**
+ * Whether a stream shows colors: a terminal whose depth Node reads from
+ * TERM, NO_COLOR and FORCE_COLOR.
+ */
+function showsColors(stream: NodeJS.WriteStream): boolean {
+  return Boolean(stream.isTTY && stream.hasColors())
 }
 
 /** Whether `file` is an executable on the PATH. */

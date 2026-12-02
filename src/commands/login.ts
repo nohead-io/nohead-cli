@@ -25,7 +25,7 @@ import {
   revokeConnection,
   type SavedConnection,
 } from "../oauth-login.ts"
-import { printNotice, printResult } from "../output.ts"
+import { printNotice, printResult, styled } from "../output.ts"
 import { describeSource } from "../project.ts"
 
 export function registerLogin(program: Command, context: () => CommandContext) {
@@ -246,6 +246,14 @@ async function readPiped(ctx: CommandContext): Promise<string> {
   }
 }
 
+/** A path under the home folder as ~/…, as a person reads it. */
+function homeRelative(env: CommandContext["runtime"]["env"], path: string) {
+  const home = env.HOME
+  return home && path.startsWith(`${home}/`)
+    ? `~${path.slice(home.length)}`
+    : path
+}
+
 /** A new connection, saved for its API (replacing any earlier one there). */
 async function saveConnection(
   ctx: CommandContext,
@@ -272,8 +280,13 @@ async function saveConnection(
   printResult(
     ctx,
     { api_url: apiUrl, user: me?.user ?? null, replaced, config: path },
-    () =>
-      `Signed in to ${apiUrl}${email ? ` as ${email}` : ""}. Saved in ${path}.`
+    () => [
+      styled("green", "✓"),
+      ` Signed in to ${apiUrl}`,
+      ...(email ? [" as ", styled("bold", email)] : []),
+      ".\n",
+      styled("dim", `  Saved in ${homeRelative(runtime.env, path)}.`),
+    ]
   )
   if (envVar(runtime.env, "NOHEAD_API_KEY") && !options.json)
     printNotice(

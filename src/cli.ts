@@ -207,6 +207,7 @@ export function describeCommands(): DescribedCommand {
     writeFile: refuse,
     readStdin: refuse,
     stdinIsTTY: false,
+    colors: { stdout: false, stderr: false },
     writePrivateFile: refuse,
     sleep: () => Promise.resolve(),
     now: () => new Date(0),

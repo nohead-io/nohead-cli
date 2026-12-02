@@ -100,6 +100,8 @@ export interface Runtime {
   readStdin: () => Promise<string>
   /** Whether stdin is an interactive terminal (nothing piped in). */
   stdinIsTTY: boolean
+  /** Whether stdout and stderr show colors (a color terminal, no NO_COLOR). */
+  colors: { stdout: boolean; stderr: boolean }
   /** Writes a file only the current user can read, creating directories. */
   writePrivateFile: (path: string, content: string) => Promise<void>
   sleep: (ms: number) => Promise<void>
@@ -113,11 +115,15 @@ export interface Runtime {
   openUrl: (url: string) => boolean
   /**
    * Listens on a free port of 127.0.0.1 for the browser coming back from a
-   * sign-in (`nohead login`) with `state`, answering it with a page to
-   * close; undefined when it can't listen. `next` resolves with the query it
-   * came back with; another state gets an error page, and it keeps waiting.
+   * sign-in (`nohead login`) with `state`, sending the browser on to
+   * `finishUrl` (with OAuth's error, if any); undefined when it can't
+   * listen. `next` resolves with the query it came back with; another state
+   * gets an error page, and it keeps waiting.
    */
-  listenForCallback: (state: string) => Promise<
+  listenForCallback: (
+    state: string,
+    finishUrl: string
+  ) => Promise<
     | {
         redirectUri: string
         next: (timeoutMs: number) => Promise<URLSearchParams>

@@ -15,7 +15,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { apiBase, type CommandContext, type Runtime } from "./context.ts"
 import { authError, CliError, ExitCode, networkError } from "./errors.ts"
 import { isObject } from "./input.ts"
-import { printNotice } from "./output.ts"
+import { printNotice, styled, type Styled } from "./output.ts"
 import { VERSION } from "./version.ts"
 
 /** The CLI's client ID: an app built into the API. */
@@ -138,7 +138,7 @@ export async function oauthLogin(
   apiUrl: string
 ): Promise<SavedConnection | PendingLogin> {
   const { runtime } = ctx
-  const say = (message: string) => printNotice(ctx, message)
+  const say = (message: string | Styled) => printNotice(ctx, message)
   const base = apiBase(apiUrl)
   const verifier = base64url(randomBytes(32))
   const state = base64url(randomBytes(16))
@@ -155,12 +155,20 @@ export async function oauthLogin(
     }).toString()}`
 
   // The code back on this machine, when a browser opens here.
-  const callback = await runtime.listenForCallback(state)
+  const callback = await runtime.listenForCallback(
+    state,
+    `${base}/oauth/cli/finish`
+  )
   if (callback) {
     const opening = authorizeUrl(callback.redirectUri)
     if (runtime.openUrl(opening)) {
-      say(`Opening ${opening}`)
-      say("Waiting for you to choose Allow (Ctrl-C to stop)…")
+      say("Opening your browser to sign in…")
+      say([styled("dim", `If it didn’t open, go to ${opening}`)])
+      say([
+        "Waiting for you to choose ",
+        styled("bold", "Allow"),
+        styled("dim", " (Ctrl-C to stop)…"),
+      ])
       let back: URLSearchParams
       try {
         back = await callback.next(SIGN_IN_WAIT_MS)

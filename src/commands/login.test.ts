@@ -77,15 +77,19 @@ function browserLogin({
     return back !== undefined
   })
   const close = vi.fn()
-  t.runtime.listenForCallback = async () => ({
-    redirectUri: LOOPBACK,
-    next: async () =>
-      new URLSearchParams({
-        state: opened?.searchParams.get("state") ?? "",
-        ...back,
-      }),
-    close,
-  })
+  let finish: string | undefined
+  t.runtime.listenForCallback = async (_, finishUrl) => {
+    finish = finishUrl
+    return {
+      redirectUri: LOOPBACK,
+      next: async () =>
+        new URLSearchParams({
+          state: opened?.searchParams.get("state") ?? "",
+          ...back,
+        }),
+      close,
+    }
+  }
   t.runtime.readLine = vi.fn(async () => pasted)
   const tokenForm = async () =>
     new URLSearchParams(
@@ -97,6 +101,7 @@ function browserLogin({
   return {
     ...t,
     opened: () => opened,
+    finish: () => finish,
     close,
     tokenForm,
     config: () => JSON.parse(t.text(CONFIG)),
@@ -133,6 +138,7 @@ describe("login in the browser", () => {
         .update(form.get("code_verifier")!)
         .digest("base64url")
     ).toBe(page.searchParams.get("code_challenge"))
+    expect(t.finish()).toBe(`${API}/oauth/cli/finish`)
     expect(t.close).toHaveBeenCalled()
     expect(t.config().connections).toEqual({
       [API]: {
@@ -143,7 +149,7 @@ describe("login in the browser", () => {
       },
     })
     expect(t.out()).toBe(
-      `Signed in to ${API} as ada@example.test. Saved in ${CONFIG}.\n`
+      `✓ Signed in to ${API} as ada@example.test.\n  Saved in ~/.config/nohead/config.json.\n`
     )
   })
 
@@ -215,8 +221,8 @@ describe("login in the browser", () => {
   it("says so when the browser doesn't come back in time", async () => {
     const t = browserLogin({ back: { code: "c" } })
     const listen = t.runtime.listenForCallback
-    t.runtime.listenForCallback = async (state) => {
-      const callback = (await listen(state))!
+    t.runtime.listenForCallback = async (state, finishUrl) => {
+      const callback = (await listen(state, finishUrl))!
       return { ...callback, next: () => Promise.reject(new Error("timed out")) }
     }
 
