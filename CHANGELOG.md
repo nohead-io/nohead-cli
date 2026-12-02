@@ -7,6 +7,14 @@ scripts (output, exit codes, flags) is a major one. Before 1.0, a minor release
 may also break scripts, and its notes mark each such change **Breaking**. Each
 release's section is its GitHub release's notes.
 
+## 0.13.1
+
+- `nohead login` sends the browser back to a page on Nohead once you allow
+  or deny the sign-in, instead of a plain text page from the CLI.
+- `nohead login` and errors use color and bold in a terminal that shows
+  them (not with `NO_COLOR`, nor when piped), and the sign-in's success
+  line says where the CLI saved it.
+
 ## 0.13.0
 
 - **Breaking:** `nohead login` signs the CLI in as an app you approve in the
