@@ -1179,13 +1179,14 @@
           {
             "name": "rich_text",
             "in": "query",
-            "description": "How rich text values read in `changes`: `document`, the stored ProseMirror JSON document, or written as `html` or `markdown`, as records read with `rich_text`. Record history and webhooks keep documents. A change that HTML or Markdown can't show (an underline, in Markdown) reads the same on both sides. In HTML and Markdown, text from before a field became rich text reads as paragraphs; an older value that is no document of today's vocabulary, or a redacted one, is kept as stored.",
+            "description": "How rich text values read in `changes`: `document`, the stored ProseMirror JSON document, or written as `html`, `markdown` or `text`, as records read with `rich_text`. Record history and webhooks keep documents. A change that the format can't show (an underline in Markdown, any formatting or image in text) reads the same on both sides. In HTML, Markdown and text, text from before a field became rich text reads as paragraphs; an older value that is no document of today's vocabulary, or a redacted one, is kept as stored.",
             "schema": {
               "type": "string",
               "enum": [
                 "document",
                 "html",
-                "markdown"
+                "markdown",
+                "text"
               ],
               "default": "document"
             }
@@ -4881,13 +4882,14 @@
       "RichText": {
         "name": "rich_text",
         "in": "query",
-        "description": "How rich text fields read in the records and drafts returned (and in records they embed with `expand`): `document`, the stored ProseMirror JSON document; `html`, an HTML fragment of known elements with every text and attribute escaped, to put in a page as it is; or `markdown` (GitHub Flavored), which reads back as the same document when written. Images render with their URLs, so they need no `expand`: in HTML a WebP rendition at most 1600 pixels wide with its `width` and `height` (an SVG as itself), in Markdown the asset's `image_url`. An image whose asset was deleted is left out of HTML, and written as its asset ID in Markdown. Record history keeps documents.",
+        "description": "How rich text fields read in the records and drafts returned (and in records they embed with `expand`): `document`, the stored ProseMirror JSON document; `html`, an HTML fragment of known elements with every text and attribute escaped, to put in a page as it is; `markdown` (GitHub Flavored), which reads back as the same document when written; or `text`, plain text with no markup, for excerpts and descriptions: each block, list item and table cell on a line of its own, and a hard break a line break. Text leaves images out, alt text and all, and is the text a rich text field's `min_length` and `max_length` count; written back, it would lose formatting and images, so edit with `markdown` or `document`. Images render with their URLs, so they need no `expand`: in HTML a WebP rendition at most 1600 pixels wide with its `width` and `height` (an SVG as itself), in Markdown the asset's `image_url`. An image whose asset was deleted is left out of HTML, and written as its asset ID in Markdown. Record history keeps documents.",
         "schema": {
           "type": "string",
           "enum": [
             "document",
             "html",
-            "markdown"
+            "markdown",
+            "text"
           ],
           "default": "document"
         }
@@ -5873,7 +5875,7 @@
       "RichTextFieldConfiguration": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A rich text document up to 1,000,000 bytes (`too_large`), written as Markdown or a document (see `RecordData`). `min_length` and `max_length` count its text as a reader reads it: its characters, and a line break between blocks and for each hard break; not markup, Markdown syntax or images.",
+        "description": "A rich text document up to 1,000,000 bytes (`too_large`), written as Markdown or a document (see `RecordData`). `min_length` and `max_length` count its text as a reader reads it, as records read with `rich_text=text`: its characters, and a line break between blocks and for each hard break; not markup, Markdown syntax or images.",
         "properties": {
           "description": {
             "type": "string",
@@ -8401,7 +8403,7 @@
           },
           "changes": {
             "type": "array",
-            "description": "What the revert would change. Rich text values read as `rich_text` asks, like `data`; a change that HTML or Markdown can't show (an underline, in Markdown) reads the same on both sides.",
+            "description": "What the revert would change. Rich text values read as `rich_text` asks, like `data`; a change that the format can't show (an underline in Markdown, any formatting or image in text) reads the same on both sides.",
             "items": {
               "$ref": "#/components/schemas/Change"
             }
