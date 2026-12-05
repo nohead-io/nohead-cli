@@ -7774,6 +7774,7 @@
           "cli",
           "sdk",
           "mcp",
+          "raycast",
           "system",
           "scheduler"
         ]
