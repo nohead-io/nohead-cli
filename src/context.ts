@@ -1,4 +1,4 @@
-import { APIError, Nohead, type RequestOptions } from "@nohead/sdk"
+import { Nohead, type RequestOptions } from "@nohead/sdk"
 
 import {
   connectionFor,
@@ -11,15 +11,7 @@ import {
   type SavedKey,
 } from "./config.ts"
 import { refreshConnection, type SavedConnection } from "./oauth-login.ts"
-import {
-  authError,
-  CliError,
-  cliError,
-  ExitCode,
-  networkError,
-  unwrap,
-} from "./errors.ts"
-import { isObject } from "./input.ts"
+import { authError, CliError, ExitCode, unwrap } from "./errors.ts"
 import {
   chooseProject,
   savedKeyFor,
@@ -31,9 +23,6 @@ import { VERSION } from "./version.ts"
 export const DEFAULT_API_URL = "https://api.nohead.io"
 
 export const origin = (url: string) => URL.parse(url)?.origin ?? url
-
-/** The SDK's own per-attempt timeout, for the requests the CLI makes itself. */
-const REQUEST_TIMEOUT_MS = 60_000
 
 /**
  * A request that names a collection by its slug: lowercase only, where an
@@ -338,12 +327,13 @@ export function createContext(
     }
     return current.access_token
   }
-  // Requests to the API with a connection carry its current token, and the
-  // project they work in (Nohead-Project), where collections resolve by
-  // slug: the project client's, or for others the project in use, when
-  // there is one. Others (an upload to storage) carry neither.
+  // Requests to the API with a connection carry its current token. A
+  // project client's name their project themselves (the SDK sends its
+  // projectId as Nohead-Project); context.api's name the project in use,
+  // when there is one, where collections resolve by slug. Others (an upload
+  // to storage) carry neither.
   const connectionFetch =
-    (project: { id: string } | "in use" | undefined): typeof globalThis.fetch =>
+    (nameProjectInUse: boolean): typeof globalThis.fetch =>
     async (input, init) => {
       const request = new Request(input, init)
       if (origin(request.url) !== origin(baseUrl)) return fetch(request)
@@ -370,17 +360,15 @@ export function createContext(
         return answer(error)
       }
       request.headers.set("Authorization", `Bearer ${token}`)
-      let named = project === "in use" ? undefined : project?.id
-      if (project === "in use") {
+      if (nameProjectInUse) {
         try {
-          named = await projectId()
+          request.headers.set("Nohead-Project", await projectId())
         } catch (error) {
           // A collection's slug resolves only in the project named: there,
           // which project is the command's question, never a 404.
           if (bySlug(request.url)) return answer(error)
         }
       }
-      if (named) request.headers.set("Nohead-Project", named)
       return fetch(request)
     }
 
@@ -429,36 +417,17 @@ export function createContext(
       const chosen = projectChoice()?.project
       if (chosen) return chosen
 
-      // A connection's only project, if it reaches one.
-      // (The SDK has no projects list yet: it was the web app's.)
+      // A connection's only project, if it reaches one. Not through
+      // context.api, whose requests name the project in use: this one.
       if (connection) {
-        requireSecureUrl(baseUrl)
-        const response = await connectionFetch(undefined)(
-          `${apiBase(baseUrl)}/v1/projects?limit=2`,
-          {
-            // As long as the SDK gives a request, the body included.
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-            headers: {
-              Accept: "application/json",
-              "Nohead-Client": `cli/${VERSION}`,
-            },
-          }
-        ).catch((cause: unknown) => {
-          // A refresh that couldn't reach the API already says so.
-          throw cause instanceof CliError ? cause : networkError(cause)
-        })
-        const body: unknown = await response.json().catch((error: unknown) => {
-          // Cut off by the timeout: the API stopped answering.
-          if (error instanceof Error && error.name === "TimeoutError")
-            throw networkError(error)
-          return undefined
-        })
-        const projects =
-          isObject(body) && Array.isArray(body.data)
-            ? (body.data as { id: string }[])
-            : undefined
-        if (!response.ok || !projects)
-          throw cliError(new APIError(response.status, body, response.headers))
+        const { data: projects } = await unwrap(
+          createApi({
+            baseUrl,
+            apiKey: authenticatedKey(),
+            fetch: connectionFetch(false),
+            notify,
+          }).projects.list({ limit: 2 })
+        )
         if (projects.length === 1) return projects[0].id
         throw new CliError(ExitCode.Usage, {
           type: "invalid_request",
@@ -496,7 +465,7 @@ export function createContext(
       return (api ??= createApi({
         baseUrl,
         apiKey: authenticatedKey(),
-        fetch: connection ? connectionFetch("in use") : fetch,
+        fetch: connection ? connectionFetch(true) : fetch,
         notify,
       }))
     },
@@ -505,7 +474,7 @@ export function createContext(
         createApi({
           baseUrl,
           apiKey: authenticatedKey(),
-          fetch: connection ? connectionFetch({ id }) : fetch,
+          fetch: connection ? connectionFetch(false) : fetch,
           notify,
           projectId: id,
         })
