@@ -9330,7 +9330,8 @@
             "additionalProperties": false,
             "required": [
               "type",
-              "id"
+              "id",
+              "title"
             ],
             "properties": {
               "type": {
@@ -9343,6 +9344,16 @@
               "id": {
                 "type": "string",
                 "description": "The resource's public ID (or key, for feature flags)."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For a record's events and its drafts', the record's title as\nit is now (its first single-value text field), read from the\nrecord when the list is, so the event itself never holds it.\nNull for other resources, for a record with no title, and\nwhen the caller can't read records.\n",
+                "examples": [
+                  "Refunds"
+                ]
               }
             }
           },
