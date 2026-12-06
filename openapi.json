@@ -8210,6 +8210,7 @@
           "purge_after",
           "history_pruned_through",
           "data",
+          "editor_url",
           "created_at",
           "updated_at"
         ],
@@ -8258,6 +8259,14 @@
           },
           "data": {
             "$ref": "#/components/schemas/RecordData"
+          },
+          "editor_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The record's page in the web editor. Give it to a person who should\nsee or change the record there.\n",
+            "examples": [
+              "https://app.nohead.io/projects/prj_01J9ZQ3F8X5W2K7M4N6P0R1S2T/collections/col_01J9ZQ3F8X5W2K7M4N6P0R1S2T/records/rec_01J9ZQ3F8X5W2K7M4N6P0R1S2T"
+            ]
           },
           "expanded": {
             "type": "object",
