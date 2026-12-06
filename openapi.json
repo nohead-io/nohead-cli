@@ -104,6 +104,11 @@
       "name": "projects",
       "description": "Application/site/data boundaries inside an organization. A connection\nlists the projects it covers; the rest is the web app's.\n",
       "x-group": "Projects"
+    },
+    {
+      "name": "organizations",
+      "description": "Billing and collaboration boundaries. A connection lists those of the\nprojects it covers, with what the person's role allows in each; the\nrest is the web app's.\n",
+      "x-group": "Organizations"
     }
   ],
   "paths": {
@@ -4656,6 +4661,56 @@
           }
         }
       }
+    },
+    "/v1/organizations": {
+      "get": {
+        "operationId": "organizations_list",
+        "summary": "List organizations",
+        "description": "Organizations the current user is a member of, with their role and\nwhat it allows; for a connection, those of the projects it covers.\nNot for API keys, which have one project.\n",
+        "tags": [
+          "organizations"
+        ],
+        "security": [
+          {
+            "connection": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DeletedFilter"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of organizations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
     }
   },
   "webhooks": {
@@ -5290,6 +5345,141 @@
           }
         }
       },
+      "Organization": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "object",
+          "name",
+          "slug",
+          "plan",
+          "role",
+          "permissions",
+          "grantable_scopes",
+          "deleted_at",
+          "purge_after",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "examples": [
+              "org_01J9ZQ3F8X5W2K7M4N6P0R1S2T"
+            ]
+          },
+          "object": {
+            "const": "organization"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string",
+            "enum": [
+              "free",
+              "pro",
+              "business",
+              "enterprise"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The current user's role in the organization.",
+            "enum": [
+              "owner",
+              "admin",
+              "developer",
+              "editor",
+              "viewer",
+              null
+            ]
+          },
+          "permissions": {
+            "type": "array",
+            "description": "What the current user's role allows in the organization (empty without a membership). A connection may do only what both this and its scopes allow. Clients use it to show only the actions that will succeed; the API enforces it either way.",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            }
+          },
+          "grantable_scopes": {
+            "type": "array",
+            "description": "API key scopes the current user may put on keys, new or edited: those whose permissions their role holds.",
+            "items": {
+              "$ref": "#/components/schemas/ApiKeyScope"
+            }
+          },
+          "deleted_at": {
+            "description": "When it was scheduled for deletion; null unless it is.",
+            "$ref": "#/components/schemas/NullableTimestamp"
+          },
+          "purge_after": {
+            "$ref": "#/components/schemas/NullableTimestamp",
+            "description": "When a scheduled deletion becomes permanent; null otherwise."
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "Permission": {
+        "type": "string",
+        "enum": [
+          "organization:read",
+          "organization:write",
+          "organization:delete",
+          "billing:write",
+          "members:read",
+          "members:write",
+          "projects:read",
+          "projects:create",
+          "projects:write",
+          "projects:delete",
+          "schema:read",
+          "schema:write",
+          "records:read",
+          "records:write",
+          "records:publish",
+          "search:read",
+          "assets:read",
+          "assets:write",
+          "api_keys:read",
+          "api_keys:write",
+          "webhooks:read",
+          "webhooks:write",
+          "audit:read",
+          "records:redact"
+        ]
+      },
+      "OrganizationList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Organization"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ListMeta"
+          }
+        }
+      },
       "Project": {
         "type": "object",
         "additionalProperties": false,
@@ -5324,7 +5514,7 @@
             "type": "string"
           },
           "deleted_at": {
-            "description": "When it was scheduled for deletion (`DELETE /v1/projects/{id}`); null unless it is.",
+            "description": "When it was scheduled for deletion; null unless it is.",
             "$ref": "#/components/schemas/NullableTimestamp"
           },
           "purge_after": {
