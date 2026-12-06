@@ -73,6 +73,7 @@ export function record(
     purge_after: null,
     history_pruned_through: null,
     data,
+    editor_url: `https://app.nohead.io/projects/${PROJECT_ID}/collections/${COLLECTION_ID}/records/${id}`,
     created_at: NOW,
     updated_at: NOW,
     ...overrides,
