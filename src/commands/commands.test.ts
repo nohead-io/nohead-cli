@@ -3690,6 +3690,7 @@ const auditEvent = {
   resource: {
     type: "record",
     id: "rec_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
+    title: "Refunds",
   },
   actor: {
     type: "user",
