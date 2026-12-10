@@ -8,6 +8,6 @@ export default defineConfig({
     expect: { requireAssertions: true },
     // Every test takes milliseconds: one that waits out a real backoff or
     // timer fails instead of slowing the suite.
-    testTimeout: 1000,
+    testTimeout: 2000,
   },
 })

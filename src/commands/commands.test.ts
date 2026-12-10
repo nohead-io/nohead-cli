@@ -1659,7 +1659,7 @@ describe("schema: search settings", () => {
       search: {
         searchable: [role.id],
         // A field deleted since stays listed in the API; search skips it.
-        returned: [name.id, "fld_01J9ZQ3F8X5W2K7M4N6P0GONE0"],
+        returned: [name.id, field({ key: "gone" }).id],
       },
     },
   })
