@@ -397,6 +397,45 @@ describe("a connection", () => {
     expect(t.err()).not.toContain("authorization grant")
   })
 
+  // A revoked connection's token is refused before it expires. An API
+  // key's 401 is the key's to fix, which signing in doesn't.
+  it.each([
+    ["a connection's", {}, true],
+    ["an API key's", { NOHEAD_API_KEY: "nohead_sk_test0000000_secret" }, false],
+  ])("says to sign in again on %s 401", async (_, env, hint) => {
+    const t = signedIn(
+      {
+        [`GET /v1/projects/${PROJECT_ID}/collections`]: () =>
+          contractResponse(
+            "collections_list",
+            {
+              error: {
+                type: "authentication_error",
+                message: "Invalid, revoked or expired token",
+                request_id: "req_1",
+              },
+            },
+            { status: 401 }
+          ),
+      },
+      { env }
+    )
+
+    expect(
+      await run(
+        ["--json", "--project", PROJECT_ID, "collections", "list"],
+        t.runtime
+      )
+    ).toBe(ExitCode.ApiError)
+
+    const { error } = JSON.parse(t.err())
+    expect(error).toMatchObject({
+      type: "authentication_error",
+      request_id: "req_1",
+    })
+    expect(error.message.includes("run nohead login again")).toBe(hint)
+  })
+
   // An outage or a rate limit says nothing about the sign-in.
   it.each([
     [503, Response.json({ error: "server_error" }, { status: 503 })],

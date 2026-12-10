@@ -18,6 +18,7 @@ import {
   type LinkFile,
   type ProjectChoice,
 } from "./project.ts"
+import { isObject } from "./input.ts"
 import { VERSION } from "./version.ts"
 
 export const DEFAULT_API_URL = "https://api.nohead.io"
@@ -369,7 +370,10 @@ export function createContext(
           if (bySlug(request.url)) return answer(error)
         }
       }
-      return fetch(request)
+      const response = await fetch(request)
+      // Refused although unexpired (an expiring one is refreshed first): the
+      // connection was revoked, and only a new sign-in brings it back.
+      return response.status === 401 ? signInAgain(response) : response
     }
 
   const authenticatedKey = () => {
@@ -499,4 +503,28 @@ export function createContext(
     writeOptions,
   }
   return context
+}
+
+/**
+ * A connection's 401, its message saying what to do: the API's words name
+ * no command. Anything but the API's error envelope is left as it is.
+ */
+async function signInAgain(response: Response): Promise<Response> {
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => undefined)
+  if (!isObject(body) || !isObject(body.error)) return response
+  const { message } = body.error
+  if (typeof message !== "string") return response
+  const headers = new Headers(response.headers)
+  headers.delete("Content-Length")
+  headers.delete("Content-Encoding")
+  return Response.json(
+    {
+      ...body,
+      error: { ...body.error, message: `${message}; run nohead login again` },
+    },
+    { status: response.status, statusText: response.statusText, headers }
+  )
 }
