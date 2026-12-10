@@ -75,14 +75,8 @@ export async function unwrapFind<T>(
   return undefined
 }
 
-/**
- * An SDK error as a CliError; anything else is returned as it is. A
- * connection's projects list, which the SDK does not call, builds its
- * answer into an SDK error to come out the same way.
- */
-export function cliError(error: APIError): CliError
-export function cliError(error: unknown): unknown
-export function cliError(error: unknown): unknown {
+/** An SDK error as a CliError; anything else is returned as it is. */
+function cliError(error: unknown): unknown {
   if (error instanceof APIError) {
     // The SDK reads the error envelope: a type means the body was one.
     if (error.type === undefined)
