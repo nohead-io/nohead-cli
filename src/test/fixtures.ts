@@ -19,7 +19,7 @@ export function field(
     Pick<Field, "key"> & { configuration?: Record<string, unknown> }
 ): Field {
   return {
-    id: `fld_01J9ZQ3F8X5W2K7M4N6P0${overrides.key.slice(0, 5).toUpperCase().padEnd(5, "0")}`,
+    id: `fld_${Buffer.from(overrides.key).toString("hex")}`,
     object: "field",
     collection_id: COLLECTION_ID,
     name: overrides.key,
