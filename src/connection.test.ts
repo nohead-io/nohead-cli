@@ -9,7 +9,7 @@ import {
   COLLECTION_ID,
   PROJECT_ID,
 } from "./test/fixtures.ts"
-import { testRuntime, type Handler } from "./test/runtime.ts"
+import { testRuntime, withoutWaiting, type Handler } from "./test/runtime.ts"
 
 // Commands with the browser sign-in's connection (`nohead login`): its token,
 // refreshed when it expires, the project it works in, and signing out.
@@ -336,7 +336,9 @@ describe("a connection", () => {
       { expiresIn: 30_000 }
     )
 
-    await t.ok(["--project", PROJECT_ID, "collections", "list"])
+    await withoutWaiting(() =>
+      t.ok(["--project", PROJECT_ID, "collections", "list"])
+    )
 
     expect(attempts).toBe(2)
   })
@@ -361,7 +363,9 @@ describe("a connection", () => {
         { expiresIn: 30_000 }
       )
 
-      expect(await run(command, t.runtime)).toBe(ExitCode.Network)
+      expect(await withoutWaiting(() => run(command, t.runtime))).toBe(
+        ExitCode.Network
+      )
 
       expect(JSON.parse(t.err()).error.message).toBe(
         "Could not reach the API: fetch failed"
@@ -404,7 +408,9 @@ describe("a connection", () => {
     )
 
     expect(
-      await run(["--project", PROJECT_ID, "collections", "list"], t.runtime)
+      await withoutWaiting(() =>
+        run(["--project", PROJECT_ID, "collections", "list"], t.runtime)
+      )
     ).toBe(ExitCode.ApiError)
 
     expect(t.err()).toContain(`answered ${status}; try again`)

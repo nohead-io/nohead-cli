@@ -6,7 +6,7 @@ import { run } from "../cli.ts"
 import { ExitCode } from "../errors.ts"
 import { contractResponse } from "../test/contract.ts"
 import { ME, PROJECT_ID } from "../test/fixtures.ts"
-import { testRuntime, type Handler } from "../test/runtime.ts"
+import { testRuntime, withoutWaiting, type Handler } from "../test/runtime.ts"
 
 // The OAuth server's endpoints are outside the /v1 contract, so their stubs
 // are plain JSON responses in the shapes the API answers with.
@@ -335,7 +335,7 @@ describe("login in the browser", () => {
         ? Response.json({}, { status: 500 })
         : tokens()) as typeof t.runtime.fetch
 
-    await t.ok(["login"])
+    await withoutWaiting(() => t.ok(["login"]))
 
     expect(t.config().connections[API]).toMatchObject({
       access_token: "access-1",
