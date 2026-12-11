@@ -7,6 +7,12 @@ scripts (output, exit codes, flags) is a major one. Before 1.0, a minor release
 may also break scripts, and its notes mark each such change **Breaking**. Each
 release's section is its GitHub release's notes.
 
+## Unreleased
+
+- When the sign-in of `nohead login` was revoked in Nohead, a command says
+  to run `nohead login` again, as it does once the sign-in expires, rather
+  than only that its token was refused.
+
 ## 0.13.1
 
 - `nohead login` sends the browser back to a page on Nohead once you allow
