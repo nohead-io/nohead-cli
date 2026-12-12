@@ -4276,8 +4276,18 @@ describe("export", () => {
     })
     expect(manifest.collections[0]).not.toHaveProperty("drafts")
     expect(JSON.parse(t.out())).toEqual(manifest)
+    expect(t.err()).toBe("")
     expect(Object.keys(t.written).some((p) => p.includes("drafts/"))).toBe(
       false
+    )
+
+    // Without --json, a person reads it on stderr.
+    await t.ok(["export", "--output", "again"])
+    expect(t.err().split("\n")).toEqual(
+      expect.arrayContaining([
+        "Skipped drafts: Published-only API keys cannot read drafts",
+        "Skipped assets: The API key is missing the assets:read scope",
+      ])
     )
   })
 

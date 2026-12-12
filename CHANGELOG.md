@@ -19,13 +19,12 @@ release's section is its GitHub release's notes.
   `schema diff --json`, which has it on stdout. What stays: the browser
   sign-in's instructions and the wait for an API key on stdin.
 - `export` records what its key couldn't read in the manifest: `skipped`
-  has the reason for drafts or assets left out, so an incomplete export
-  doesn't pass for a whole one (with `--json` too, where stdout prints the
-  manifest).
+  has the reason for drafts or assets left out, for scripts that check an
+  export is whole (with `--json`, stdout prints the manifest).
 - **Breaking:** an option or argument that takes a number, an asset kind or
   a field type names it and the value in its error, then shows the
   command's help, like commander's own refusals. A number is digits only:
-  `0x10` and `1e2` are refused. `--limit ten` now says
+  `0x10`, `1e2` and `+5` are refused. `--limit ten` now says
   `option '--limit <n>' argument 'ten' is invalid. It must be a whole number of 1 or more.`
   rather than `--limit must be a positive integer`. The exit code is still
   2, and `--json` still prints the error envelope.
