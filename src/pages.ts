@@ -3,7 +3,7 @@ import type { Command } from "commander"
 import type { PagePromise } from "@nohead/sdk"
 import type { CommandContext } from "./context.ts"
 import { unwrap } from "./errors.ts"
-import { positiveInteger } from "./input.ts"
+import { integer } from "./input.ts"
 import { printResult } from "./output.ts"
 
 /** The options {@link withPaging} adds. */
@@ -27,7 +27,7 @@ export function withPaging(
     .option(
       "--limit <n>",
       `page size (1-100, default ${defaultLimit})`,
-      (value) => positiveInteger(value, "--limit")
+      integer()
     )
     .option("--cursor <cursor>", "continue from a previous page's next_cursor")
     .option("--all", `follow cursors and return every ${items}`, false)

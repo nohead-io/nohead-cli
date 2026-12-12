@@ -158,7 +158,7 @@ export function registerLogin(program: Command, context: () => CommandContext) {
 
 /** A project API key piped in, checked, then saved for its project. */
 async function saveKey(ctx: CommandContext, apiUrl: string, token: string) {
-  const { runtime, options } = ctx
+  const { runtime } = ctx
   const api = createApi({
     baseUrl: apiUrl,
     apiKey: token,
@@ -198,12 +198,12 @@ async function saveKey(ctx: CommandContext, apiUrl: string, token: string) {
   // The key went under its own project, which may not be the one this
   // folder (or --project, NOHEAD_PROJECT) asks for.
   const wanted = wantedProject(ctx)
-  if (wanted && wanted.project !== project && !options.json)
+  if (wanted && wanted.project !== project)
     printNotice(
       ctx,
       `Commands here use project ${wanted.project} (from ${describeSource(wanted)}), not ${project}: log in to it too, or choose ${project} with --project.`
     )
-  if (envVar(runtime.env, "NOHEAD_API_KEY") && !options.json)
+  if (envVar(runtime.env, "NOHEAD_API_KEY"))
     printNotice(
       ctx,
       "NOHEAD_API_KEY is set, so commands use it rather than the saved key until you unset it."
@@ -260,7 +260,7 @@ async function saveConnection(
   apiUrl: string,
   connection: SavedConnection
 ) {
-  const { runtime, options } = ctx
+  const { runtime } = ctx
   // Saved first: the code is spent, so the tokens are the sign-in. As the
   // config is now: something else may have been saved meanwhile.
   const config = await readConfig(runtime)
@@ -288,7 +288,7 @@ async function saveConnection(
       styled("dim", `  Saved in ${homeRelative(runtime.env, path)}.`),
     ]
   )
-  if (envVar(runtime.env, "NOHEAD_API_KEY") && !options.json)
+  if (envVar(runtime.env, "NOHEAD_API_KEY"))
     printNotice(
       ctx,
       "NOHEAD_API_KEY is set, so commands use it rather than this sign-in until you unset it."

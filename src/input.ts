@@ -1,5 +1,5 @@
 import slugify from "@sindresorhus/slugify"
-import { Option } from "commander"
+import { InvalidArgumentError, Option } from "commander"
 
 import type { Runtime } from "./context.ts"
 import { CliError, ExitCode } from "./errors.ts"
@@ -139,11 +139,29 @@ export function parseTime(
   )
 }
 
-export function positiveInteger(value: string, flag: string): number {
-  const number = Number(value)
-  if (!Number.isInteger(number) || number < 1)
-    throw usageError(`${flag} must be a positive integer`)
-  return number
+/**
+ * A parser for an option or argument that takes a whole number from 1, up to
+ * `max` if given. Commander names the option and the value in its error.
+ */
+export function integer({ max }: { max?: number } = {}) {
+  return (value: string): number => {
+    const parsed = Number(value)
+    if (!Number.isInteger(parsed) || parsed < 1 || (max && parsed > max))
+      throw new InvalidArgumentError(
+        max
+          ? `It must be a whole number from 1 to ${max}.`
+          : "It must be a positive integer."
+      )
+    return parsed
+  }
+}
+
+/** A parser for an option that takes any number. */
+export function number(value: string): number {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed))
+    throw new InvalidArgumentError("It must be a number.")
+  return parsed
 }
 
 /** Repeatable option collector for commander. */
@@ -167,5 +185,5 @@ export function ifRevisionOption(what: "record" | "draft"): Option {
   return new Option(
     "--if-revision <n>",
     `fail with 412 unless the ${what} is still at this revision`
-  ).argParser((value) => positiveInteger(value, "--if-revision"))
+  ).argParser(integer())
 }

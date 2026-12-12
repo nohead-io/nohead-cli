@@ -9,7 +9,7 @@ import {
   type FieldType,
 } from "../field-types.ts"
 import { unwrap, unwrapFind } from "../errors.ts"
-import { isObject, toFieldKey, usageError } from "../input.ts"
+import { isObject, number, toFieldKey, usageError } from "../input.ts"
 import { searchOf } from "../schema/format.ts"
 import { printResult, table } from "../output.ts"
 import { pageQuery, printList, withPaging, type PageOptions } from "../pages.ts"
@@ -24,12 +24,6 @@ export function fieldType(value: string): FieldType {
     )
   }
   return type
-}
-
-function number(value: string, flag: string): number {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) throw usageError(`${flag} must be a number`)
-  return parsed
 }
 
 export interface ConfigOptions {
@@ -203,23 +197,19 @@ export function withConfigFlags(command: Command): Command {
     .option(
       "--min-length <n>",
       "minimum length for text, long text and rich text fields",
-      (value) => number(value, "--min-length")
+      number
     )
     .option(
       "--max-length <n>",
       "maximum length for text, long text and rich text fields",
-      (value) => number(value, "--max-length")
+      number
     )
     .option(
       "--accepted-types <list>",
       "asset fields: MIME types or type/* wildcards new values must have, comma-separated"
     )
-    .option("--min <n>", "minimum for number fields", (value) =>
-      number(value, "--min")
-    )
-    .option("--max <n>", "maximum for number fields", (value) =>
-      number(value, "--max")
-    )
+    .option("--min <n>", "minimum for number fields", number)
+    .option("--max <n>", "maximum for number fields", number)
     .option("--description <text>", "help text shown to editors")
     .option("--include-time", "date fields: a date and a time, not a day")
     .option("--no-include-time", "date fields: a day, with no time")

@@ -4236,6 +4236,50 @@ describe("export", () => {
     )
   })
 
+  // Progress goes to stderr for people; a script reading --json gets one
+  // document there, the error.
+  it("with --json, leaves only the error on stderr when it fails", async () => {
+    const refused = (operation: string, message: string, status: number) =>
+      contractResponse(
+        operation,
+        {
+          error: { type: "authorization_error", message, request_id: "req_1" },
+        },
+        { status }
+      )
+    const t = testRuntime({
+      routes: {
+        "GET /v1/me": me,
+        [`GET /v1/projects/${PROJECT_ID}/collections`]: () =>
+          contractResponse("collections_list", page([collection()])),
+        [`GET /v1/collections/${COLLECTION_ID}/records`]: () =>
+          contractResponse("records_list", page([record(REC_A, {})])),
+        [`GET /v1/collections/${COLLECTION_ID}/drafts`]: () =>
+          refused(
+            "drafts_list",
+            "Published-only API keys cannot read drafts",
+            403
+          ),
+        [`GET /v1/projects/${PROJECT_ID}/assets`]: () =>
+          refused(
+            "assets_list",
+            "The API key is missing the assets:read scope",
+            403
+          ),
+      },
+    })
+
+    expect(
+      await run(
+        ["--json", "export", "--output", "out", "--include-files"],
+        t.runtime
+      )
+    ).toBe(ExitCode.ApiError)
+    expect(JSON.parse(t.err())).toMatchObject({
+      error: { message: "The API key is missing the assets:read scope" },
+    })
+  })
+
   // Paths come from the API's slugs and IDs: a hostile or compromised API
   // must not write outside the export (e.g. over ~/.zshrc).
   it("refuses a slug that is not safe as a file name, before writing it", async () => {
@@ -5393,7 +5437,10 @@ describe("paged lists", () => {
 // message is commander's, a pattern checks the parts that are ours.
 describe("usage errors, refused before calling the API", () => {
   const ASSET = asset().id
-  const POSITIVE = "must be a positive integer"
+  // Commander names the option or argument and quotes the value, in its own
+  // order; the rule is ours.
+  const positive = (...named: string[]) =>
+    new RegExp(`${named.join(".*")}.*It must be a positive integer\\.$`)
   // `help`: commander's own refusal, printed with the command's help.
   const cases: { argv: string[]; message: string | RegExp; help?: true }[] = [
     {
@@ -5480,7 +5527,8 @@ describe("usage errors, refused before calling the API", () => {
     },
     {
       argv: ["fields", "update", "posts", "size", "--max", "ten"],
-      message: "--max must be a number",
+      message: /--max.*'ten'.*It must be a number\.$/,
+      help: true,
     },
     {
       argv: [
@@ -5580,19 +5628,23 @@ describe("usage errors, refused before calling the API", () => {
     },
     {
       argv: ["records", "diff", REC_A, "--from", "one", "--to", "2"],
-      message: `--from ${POSITIVE}`,
+      message: positive("--from", "'one'"),
+      help: true,
     },
     {
       argv: ["records", "revision", REC_A, "0"],
-      message: `<revision> ${POSITIVE}`,
+      message: positive("'0'", "'revision'"),
+      help: true,
     },
     {
       argv: ["records", "revert", REC_A, "1.5"],
-      message: `<revision> ${POSITIVE}`,
+      message: positive("'1\\.5'", "'revision'"),
+      help: true,
     },
     {
       argv: ["records", "publish", REC_A, "--if-revision", ""],
-      message: `--if-revision ${POSITIVE}`,
+      message: positive("--if-revision", "''"),
+      help: true,
     },
     {
       argv: ["records", "bulk", "publish", "posts"],
@@ -5666,12 +5718,19 @@ describe("usage errors, refused before calling the API", () => {
       help: true,
     },
     {
+      argv: ["assets", "url", ASSET, "--quality", "101"],
+      message: /--quality.*'101'.*It must be a whole number from 1 to 100\.$/,
+      help: true,
+    },
+    {
       argv: ["audit", "--limit", "ten"],
-      message: `--limit ${POSITIVE}`,
+      message: positive("--limit", "'ten'"),
+      help: true,
     },
     {
       argv: ["search", "shoes", "--limit", "ten"],
-      message: `--limit ${POSITIVE}`,
+      message: positive("--limit", "'ten'"),
+      help: true,
     },
     {
       argv: ["search", "shoes", "--filter", "price<5"],

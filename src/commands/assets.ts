@@ -6,7 +6,7 @@ import type { Asset, AssetKind } from "@nohead/sdk"
 import { imageUrl } from "@nohead/sdk/images"
 import { requestKey, type CommandContext } from "../context.ts"
 import { CliError, ExitCode, storageUnreachable, unwrap } from "../errors.ts"
-import { usageError } from "../input.ts"
+import { integer, usageError } from "../input.ts"
 import { details, printNotice, printResult, table } from "../output.ts"
 import { pageQuery, printList, withPaging, type PageOptions } from "../pages.ts"
 
@@ -259,8 +259,8 @@ export function registerAssets(
     .command("url")
     .description("Print an image's URL, resized, cropped or converted")
     .argument("<id>", "asset ID (ast_...)")
-    .option("--width <px>", "width in pixels", wholeNumber("--width", 4096))
-    .option("--height <px>", "height in pixels", wholeNumber("--height", 4096))
+    .option("--width <px>", "width in pixels", integer({ max: 4096 }))
+    .option("--height <px>", "height in pixels", integer({ max: 4096 }))
     .addOption(
       new Option("--fit <fit>", "how the image fills width and height")
         .choices(FITS)
@@ -271,7 +271,7 @@ export function registerAssets(
         .choices(["original", ...FORMATS])
         .default("original")
     )
-    .option("--quality <n>", "1-100", wholeNumber("--quality", 100))
+    .option("--quality <n>", "1-100", integer({ max: 100 }))
     .action(
       async (
         id: string,
@@ -387,16 +387,6 @@ function kinds(value: string): AssetKind[] {
       throw usageError(`--kind takes ${ASSET_KINDS.join(", ")}, not "${name}"`)
     return kind
   })
-}
-
-/** A parser for a whole number from 1 to `max`, for `flag`. */
-function wholeNumber(flag: string, max: number) {
-  return (value: string) => {
-    const number = Number(value)
-    if (!Number.isInteger(number) || number < 1 || number > max)
-      throw usageError(`${flag} takes a whole number from 1 to ${max}`)
-    return number
-  }
 }
 
 /**

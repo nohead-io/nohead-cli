@@ -29,7 +29,7 @@ import {
   ifRevisionOption,
   parseJsonObject,
   parseTime,
-  positiveInteger,
+  integer,
   readData,
   readSource,
   usageError,
@@ -650,9 +650,7 @@ export function registerRecords(
     .command("revision")
     .description("Show one revision: the record as it was, and what changed")
     .argument("<id>", "record ID")
-    .argument("<revision>", "revision number", (value) =>
-      positiveInteger(value, "<revision>")
-    )
+    .argument("<revision>", "revision number", integer())
     .action(async (id: string, number: number) => {
       const ctx = context()
       const revision = await unwrap(ctx.api.records.revisions.get(id, number))
@@ -681,12 +679,8 @@ export function registerRecords(
     .command("diff")
     .description("Compare two revisions")
     .argument("<id>", "record ID")
-    .requiredOption("--from <revision>", "older revision", (value) =>
-      positiveInteger(value, "--from")
-    )
-    .requiredOption("--to <revision>", "newer revision", (value) =>
-      positiveInteger(value, "--to")
-    )
+    .requiredOption("--from <revision>", "older revision", integer())
+    .requiredOption("--to <revision>", "newer revision", integer())
     .action(async (id: string, options: { from: number; to: number }) => {
       const ctx = context()
       const diff = await unwrap(
@@ -701,9 +695,7 @@ export function registerRecords(
       "Revert a record to an earlier revision (writes a new revision)"
     )
     .argument("<id>", "record ID")
-    .argument("<revision>", "revision to revert to", (value) =>
-      positiveInteger(value, "<revision>")
-    )
+    .argument("<revision>", "revision to revert to", integer())
     .option("--dry-run", "show what would change without writing", false)
     .addOption(ifRevisionOption("record"))
     .action(

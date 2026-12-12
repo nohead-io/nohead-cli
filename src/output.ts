@@ -78,11 +78,17 @@ export function printResult(
   )
 }
 
-/** Progress and summaries for humans; never mixed into stdout. */
+/**
+ * Progress and summaries for humans; never mixed into stdout. With --json
+ * they are left out, so stderr carries only the error document, unless the
+ * command can't go on without a person reading this one (`evenWithJson`).
+ */
 export function printNotice(
-  { runtime }: CommandContext,
-  message: string | Styled
+  { runtime, options }: CommandContext,
+  message: string | Styled,
+  { evenWithJson = false } = {}
 ) {
+  if (options.json && !evenWithJson) return
   runtime.stderr(`${render(message, runtime.colors.stderr)}\n`)
 }
 

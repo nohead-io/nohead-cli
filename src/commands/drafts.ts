@@ -6,7 +6,7 @@ import { unwrap } from "../errors.ts"
 import {
   ifRevisionOption,
   parseTime,
-  positiveInteger,
+  integer,
   readData,
   usageError,
 } from "../input.ts"
@@ -112,7 +112,7 @@ export function registerDrafts(
       .option(
         "--from-revision <n>",
         "start from this revision's values instead of the record's",
-        (value) => positiveInteger(value, "--from-revision")
+        integer()
       )
   ).action(
     async (
