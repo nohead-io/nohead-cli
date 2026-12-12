@@ -145,7 +145,8 @@ export function parseTime(
  */
 export function integer({ max }: { max?: number } = {}) {
   return (value: string): number => {
-    const parsed = Number(value)
+    // Digits only: Number() also reads 0x10, 1e2 and " 5 ".
+    const parsed = /^\d+$/.test(value) ? Number(value) : NaN
     if (!Number.isInteger(parsed) || parsed < 1 || (max && parsed > max))
       throw new InvalidArgumentError(
         `It must be a whole number ${max ? `from 1 to ${max}` : "of 1 or more"}.`

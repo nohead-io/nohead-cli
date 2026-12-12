@@ -4239,82 +4239,7 @@ describe("export", () => {
     })
   })
 
-  it("exports without drafts for a key that can't read them", async () => {
-    const t = testRuntime({
-      routes: {
-        "GET /v1/me": me,
-        [`GET /v1/projects/${PROJECT_ID}/collections`]: () =>
-          contractResponse("collections_list", page([collection()])),
-        [`GET /v1/collections/${COLLECTION_ID}/records`]: () =>
-          contractResponse("records_list", page([record(REC_A, {})])),
-        [`GET /v1/collections/${COLLECTION_ID}/drafts`]: () =>
-          contractResponse(
-            "drafts_list",
-            {
-              error: {
-                type: "authorization_error",
-                message: "Published-only API keys cannot read drafts",
-                request_id: "req_1",
-              },
-            },
-            { status: 403 }
-          ),
-        [`GET /v1/projects/${PROJECT_ID}/assets`]: () =>
-          contractResponse("assets_list", page([])),
-      },
-    })
-
-    await t.ok(["export", "--output", "out"])
-    expect(t.err()).toContain("Skipped drafts: Published-only API keys")
-    expect(JSON.parse(t.text("out/manifest.json")).collections).toEqual([
-      { slug: "posts", records: 1 },
-    ])
-    expect(Object.keys(t.written).some((p) => p.includes("drafts/"))).toBe(
-      false
-    )
-  })
-
-  // Progress goes to stderr for people; a script reading --json gets one
-  // document there, the error.
-  it("with --json, leaves only the error on stderr when it fails", async () => {
-    const refused = (operation: string, message: string, status: number) =>
-      contractResponse(
-        operation,
-        {
-          error: { type: "authorization_error", message, request_id: "req_1" },
-        },
-        { status }
-      )
-    const t = testRuntime({
-      routes: {
-        "GET /v1/me": me,
-        [`GET /v1/projects/${PROJECT_ID}/collections`]: () =>
-          contractResponse("collections_list", page([collection()])),
-        [`GET /v1/collections/${COLLECTION_ID}/records`]: () =>
-          contractResponse("records_list", page([record(REC_A, {})])),
-        [`GET /v1/collections/${COLLECTION_ID}/drafts`]: () =>
-          contractResponse("drafts_list", page([])),
-        [`GET /v1/projects/${PROJECT_ID}/assets`]: () =>
-          refused(
-            "assets_list",
-            "The API key is missing the assets:read scope",
-            403
-          ),
-      },
-    })
-
-    expect(
-      await run(
-        ["--json", "export", "--output", "out", "--include-files"],
-        t.runtime
-      )
-    ).toBe(ExitCode.ApiError)
-    expect(JSON.parse(t.err())).toMatchObject({
-      error: { message: "The API key is missing the assets:read scope" },
-    })
-  })
-
-  it("with --json, still warns of what an export left out", async () => {
+  it("exports without what a key can't read, and says so in the manifest", async () => {
     const refused = (operation: string, message: string) =>
       contractResponse(
         operation,
@@ -4340,13 +4265,64 @@ describe("export", () => {
       },
     })
 
-    expect(await run(["--json", "export", "--output", "out"], t.runtime)).toBe(
-      ExitCode.Success
+    await t.ok(["--json", "export", "--output", "out"])
+    const manifest = JSON.parse(t.text("out/manifest.json"))
+    expect(manifest).toMatchObject({
+      collections: [{ slug: "posts", records: 1 }],
+      skipped: {
+        drafts: "Published-only API keys cannot read drafts",
+        assets: "The API key is missing the assets:read scope",
+      },
+    })
+    expect(manifest.collections[0]).not.toHaveProperty("drafts")
+    expect(JSON.parse(t.out())).toEqual(manifest)
+    expect(Object.keys(t.written).some((p) => p.includes("drafts/"))).toBe(
+      false
     )
-    expect(t.err().trim().split("\n")).toEqual([
-      "Skipped drafts: Published-only API keys cannot read drafts",
-      "Skipped assets: The API key is missing the assets:read scope",
-    ])
+  })
+
+  // Progress goes to stderr for people; a script reading --json gets one
+  // document there, the error.
+  it("with --json, leaves only the error on stderr when it fails", async () => {
+    const refused = (operation: string, message: string, status: number) =>
+      contractResponse(
+        operation,
+        {
+          error: { type: "authorization_error", message, request_id: "req_1" },
+        },
+        { status }
+      )
+    const t = testRuntime({
+      routes: {
+        "GET /v1/me": me,
+        [`GET /v1/projects/${PROJECT_ID}/collections`]: () =>
+          contractResponse("collections_list", page([collection()])),
+        [`GET /v1/collections/${COLLECTION_ID}/records`]: () =>
+          contractResponse("records_list", page([record(REC_A, {})])),
+        [`GET /v1/collections/${COLLECTION_ID}/drafts`]: () =>
+          refused(
+            "drafts_list",
+            "Published-only API keys cannot read drafts",
+            403
+          ),
+        [`GET /v1/projects/${PROJECT_ID}/assets`]: () =>
+          refused(
+            "assets_list",
+            "The API key is missing the assets:read scope",
+            403
+          ),
+      },
+    })
+
+    expect(
+      await run(
+        ["--json", "export", "--output", "out", "--include-files"],
+        t.runtime
+      )
+    ).toBe(ExitCode.ApiError)
+    expect(JSON.parse(t.err())).toMatchObject({
+      error: { message: "The API key is missing the assets:read scope" },
+    })
   })
 
   // Paths come from the API's slugs and IDs: a hostile or compromised API
@@ -5800,6 +5776,11 @@ describe("usage errors, refused before calling the API", () => {
     {
       argv: ["audit", "--limit", "ten"],
       message: positive("--limit", "'ten'"),
+      help: true,
+    },
+    {
+      argv: ["audit", "--limit", "1e2"],
+      message: positive("--limit", "'1e2'"),
       help: true,
     },
     {

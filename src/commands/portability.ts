@@ -62,6 +62,8 @@ export interface Manifest {
   assets?: number
   /** `drafts` is left out by exports from before drafts. */
   collections: { slug: string; records: number; drafts?: number }[]
+  /** What the key couldn't read, and why: an export with it isn't whole. */
+  skipped?: { drafts?: string; assets?: string }
 }
 
 const ASSET_ID = /^ast_[0-9A-Z]{26}$/
@@ -234,6 +236,7 @@ export function registerPortability(
         const counts: Manifest["collections"] = []
         // Published-only keys can't read drafts; their export goes without.
         let draftsReadable = true
+        const skipped: NonNullable<Manifest["skipped"]> = {}
         for (const collection of remote) {
           const records = await allRecords(ctx, collection.id, { limit: 100 })
           if (options.includeDeleted)
@@ -277,10 +280,8 @@ export function registerPortability(
             } catch (error) {
               if (!isForbidden(error)) throw error
               draftsReadable = false
-              // Not progress: without it, an export missing its drafts looks whole.
-              printNotice(ctx, `Skipped drafts: ${error.body.message}`, {
-                evenWithJson: true,
-              })
+              skipped.drafts = error.body.message
+              printNotice(ctx, `Skipped drafts: ${error.body.message}`)
             }
           }
           if (drafts)
@@ -305,10 +306,8 @@ export function registerPortability(
           assets = await allAssets(ctx)
         } catch (error) {
           if (!isForbidden(error) || options.includeFiles) throw error
-          // Not progress: without it, an export missing its assets looks whole.
-          printNotice(ctx, `Skipped assets: ${error.body.message}`, {
-            evenWithJson: true,
-          })
+          skipped.assets = error.body.message
+          printNotice(ctx, `Skipped assets: ${error.body.message}`)
         }
         await ctx.runtime.writeFile(
           join(options.output, "assets.jsonl"),
@@ -345,6 +344,7 @@ export function registerPortability(
           include_files: options.includeFiles,
           assets: assets.length,
           collections: counts,
+          skipped: Object.keys(skipped).length > 0 ? skipped : undefined,
         }
         await ctx.runtime.writeFile(
           join(options.output, "manifest.json"),
