@@ -16,7 +16,7 @@ release's section is its GitHub release's notes.
   document: progress and summary lines (`Exported 2 posts records`,
   `Uploaded …`, `Skipped drafts: …`, a migration's status) are left out.
   That includes the plan `schema push` prints before it asks for `--yes`:
-  `schema diff --json` has it, on stdout. The two lines a command can't go
+  its refusal points to `schema diff --json`, which has it on stdout. The two lines a command can't go
   on without stay: the browser sign-in's instructions and the wait for an
   API key on stdin.
 - **Breaking:** an option or argument that takes a number names the option

@@ -800,9 +800,10 @@ export function registerSchema(
             "The file changes field types or multiple, which rewrites record values; review them with `nohead fields migrate --dry-run`, then push with --allow-migrations"
           )
         }
+        // With --json the plan above was left out: schema diff has it.
         if (!options.yes)
           throw usageError(
-            "Nothing was changed; run again with --yes to apply this plan"
+            `Nothing was changed; run again with --yes to apply ${ctx.options.json ? "the changes `nohead schema diff --json` lists" : "this plan"}`
           )
 
         const { applied } = await applyPlan(ctx, remote, todo, options)

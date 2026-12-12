@@ -1547,6 +1547,17 @@ describe("schema pull, diff and push refusals", () => {
     expect(new Set(methods(t))).toEqual(new Set(["GET"]))
   })
 
+  it("points --json to the plan, which it leaves out, when push has no --yes", async () => {
+    const t = project(ADDS_BODY)
+
+    expect(await run(["--json", "schema", "push"], t.runtime)).toBe(
+      ExitCode.Usage
+    )
+    expect(JSON.parse(t.err()).error.message).toContain(
+      "`nohead schema diff --json`"
+    )
+  })
+
   it("refuses a push that migrates a field without --allow-migrations, before any dry run", async () => {
     const t = project(RETYPES_SUMMARY)
 
