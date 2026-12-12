@@ -1,12 +1,12 @@
 import { basename } from "node:path"
 
-import { Option, type Command } from "commander"
+import { InvalidArgumentError, Option, type Command } from "commander"
 
 import type { Asset, AssetKind } from "@nohead/sdk"
 import { imageUrl } from "@nohead/sdk/images"
 import { requestKey, type CommandContext } from "../context.ts"
 import { CliError, ExitCode, storageUnreachable, unwrap } from "../errors.ts"
-import { usageError } from "../input.ts"
+import { integer, list, usageError } from "../input.ts"
 import { details, printNotice, printResult, table } from "../output.ts"
 import { pageQuery, printList, withPaging, type PageOptions } from "../pages.ts"
 
@@ -17,8 +17,9 @@ function size(bytes: number): string {
 }
 
 /**
- * The longest an upload attempt or a download may take: the file at 64 KB/s
- * (a slow connection), and at least a minute. 100 MB gets about 27 minutes.
+ * The longest a download may take: the file at 64 KB/s (a slow connection),
+ * and at least a minute. 100 MB gets about 27 minutes. The SDK gives an
+ * upload's transfer the same.
  */
 const transferTimeout = (bytes: number) => Math.max(60_000, bytes / 64)
 
@@ -48,10 +49,7 @@ export async function uploadAsset(
         ...(file.contentType && { content_type: file.contentType }),
         ...(file.alt && { alt: file.alt }),
       },
-      {
-        ...ctx.writeOptions(idempotencyKey),
-        timeout: transferTimeout(file.bytes.byteLength),
-      }
+      ctx.writeOptions(idempotencyKey)
     )
   )
 }
@@ -259,8 +257,8 @@ export function registerAssets(
     .command("url")
     .description("Print an image's URL, resized, cropped or converted")
     .argument("<id>", "asset ID (ast_...)")
-    .option("--width <px>", "width in pixels", wholeNumber("--width", 4096))
-    .option("--height <px>", "height in pixels", wholeNumber("--height", 4096))
+    .option("--width <px>", "width in pixels", integer({ max: 4096 }))
+    .option("--height <px>", "height in pixels", integer({ max: 4096 }))
     .addOption(
       new Option("--fit <fit>", "how the image fills width and height")
         .choices(FITS)
@@ -271,7 +269,7 @@ export function registerAssets(
         .choices(["original", ...FORMATS])
         .default("original")
     )
-    .option("--quality <n>", "1-100", wholeNumber("--quality", 100))
+    .option("--quality <n>", "1-100", integer({ max: 100 }))
     .action(
       async (
         id: string,
@@ -375,28 +373,13 @@ const ASSET_KINDS: AssetKind[] = [
  * Empty pieces (`image,`) are skipped.
  */
 function kinds(value: string): AssetKind[] {
-  const names = value
-    .split(",")
-    .map((name) => name.trim())
-    .filter(Boolean)
-  if (names.length === 0)
-    throw usageError(`--kind takes ${ASSET_KINDS.join(", ")}`)
-  return names.map((name) => {
-    const kind = ASSET_KINDS.find((k) => k === name)
-    if (!kind)
-      throw usageError(`--kind takes ${ASSET_KINDS.join(", ")}, not "${name}"`)
-    return kind
-  })
-}
-
-/** A parser for a whole number from 1 to `max`, for `flag`. */
-function wholeNumber(flag: string, max: number) {
-  return (value: string) => {
-    const number = Number(value)
-    if (!Number.isInteger(number) || number < 1 || number > max)
-      throw usageError(`${flag} takes a whole number from 1 to ${max}`)
-    return number
-  }
+  const names = list(value)
+  const unknown = names.find((name) => !ASSET_KINDS.some((k) => k === name))
+  if (names.length === 0 || unknown !== undefined)
+    throw new InvalidArgumentError(
+      `${unknown === undefined ? "It needs a kind" : `"${unknown}" isn't a kind`}: use ${ASSET_KINDS.join(", ")}.`
+    )
+  return names as AssetKind[]
 }
 
 /**

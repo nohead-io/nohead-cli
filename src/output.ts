@@ -78,11 +78,17 @@ export function printResult(
   )
 }
 
-/** Progress and summaries for humans; never mixed into stdout. */
+/**
+ * Progress and summaries for humans; never mixed into stdout. With --json
+ * they are left out, so stderr carries only the error document, unless the
+ * command can't go on without a person reading this one (`evenWithJson`).
+ */
 export function printNotice(
-  { runtime }: CommandContext,
-  message: string | Styled
+  { runtime, options }: CommandContext,
+  message: string | Styled,
+  { evenWithJson = false } = {}
 ) {
+  if (options.json && !evenWithJson) return
   runtime.stderr(`${render(message, runtime.colors.stderr)}\n`)
 }
 
@@ -105,6 +111,16 @@ export function printError(
   if (error.request_id)
     lines.push("\n", styled("dim", `Request ID: ${error.request_id}`))
   runtime.stderr(`${render(lines, runtime.colors.stderr)}\n`)
+}
+
+/**
+ * An API error's details after its message on one line: "; title: is
+ * required" for each.
+ */
+export function inlineDetails(error: ErrorBody): string {
+  return (error.details ?? [])
+    .map((d) => `; ${d.field ? `${d.field}: ` : ""}${d.message}`)
+    .join("")
 }
 
 /** A count with its noun: "1 record", "2 records". */
@@ -138,6 +154,11 @@ export function table(headers: string[], rows: string[][]): string {
     line(widths.map((w) => "-".repeat(w))),
     ...rows.map(line),
   ].join("\n")
+}
+
+/** An entry for `details` only when it has a value. */
+export function optional(label: string, value: unknown): [string, unknown][] {
+  return value ? [[label, value]] : []
 }
 
 /** "key: value" lines for a single object. */

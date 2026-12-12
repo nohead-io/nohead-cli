@@ -680,6 +680,33 @@ describe("records", () => {
     expect(t.out()).toMatch(/title:\s+Hello/)
   })
 
+  it("reads a comma-separated list as its items, whatever the spacing", async () => {
+    const t = testRuntime({
+      routes: {
+        [`GET /v1/records/${REC_A}`]: () =>
+          contractResponse("records_get", record(REC_A, { title: "Hello" })),
+        [`GET /v1/records/${REC_A}/schedule`]: () =>
+          contractResponse(
+            "records_get_schedule",
+            {
+              error: {
+                type: "authorization_error",
+                message: "Published-only API keys cannot read schedules",
+                request_id: "req_1",
+              },
+            },
+            { status: 403 }
+          ),
+      },
+    })
+
+    await t.ok(["records", "get", REC_A, "--expand", "author, tags,"])
+    const sent = t.requests.find((r) => r.url.includes("expand"))!
+    expect(new URL(sent.url).searchParams.getAll("expand")).toEqual([
+      "author,tags",
+    ])
+  })
+
   it("schedules a record that has no schedule yet", async () => {
     const t = testRuntime({
       routes: {
@@ -1520,6 +1547,27 @@ describe("schema pull, diff and push refusals", () => {
     expect(new Set(methods(t))).toEqual(new Set(["GET"]))
   })
 
+  // The diff names the file push was given, ready for a shell.
+  it.each([
+    [FILE, [], "nohead schema diff --json"],
+    [
+      "it's mine.yaml",
+      ["it's mine.yaml"],
+      "nohead schema diff 'it'\\''s mine.yaml' --json",
+    ],
+    ["-x.yaml", ["--", "-x.yaml"], "nohead schema diff ./-x.yaml --json"],
+  ])(
+    "points --json to the plan, which it leaves out, when push of %s has no --yes",
+    async (name, args, diff) => {
+      const t = project({ [name]: ADDS_BODY[FILE] })
+
+      expect(await run(["--json", "schema", "push", ...args], t.runtime)).toBe(
+        ExitCode.Usage
+      )
+      expect(JSON.parse(t.err()).error.message).toContain(`\`${diff}\``)
+    }
+  )
+
   it("refuses a push that migrates a field without --allow-migrations, before any dry run", async () => {
     const t = project(RETYPES_SUMMARY)
 
@@ -1606,7 +1654,7 @@ describe("schema pull, diff and push refusals", () => {
       ExitCode.ApiError
     )
     expect(t.err()).toContain(
-      "posts.summary: 1 record(s) do not meet the new settings"
+      "posts.summary: 1 record would not meet the new settings"
     )
     // Only the dry run was sent.
     const writes = t.requests.filter((r) => r.method !== "GET")
@@ -4201,7 +4249,15 @@ describe("export", () => {
     })
   })
 
-  it("exports without drafts for a key that can't read them", async () => {
+  it("exports without what a key can't read, and says so in the manifest", async () => {
+    const refused = (operation: string, message: string) =>
+      contractResponse(
+        operation,
+        {
+          error: { type: "authorization_error", message, request_id: "req_1" },
+        },
+        { status: 403 }
+      )
     const t = testRuntime({
       routes: {
         "GET /v1/me": me,
@@ -4210,30 +4266,83 @@ describe("export", () => {
         [`GET /v1/collections/${COLLECTION_ID}/records`]: () =>
           contractResponse("records_list", page([record(REC_A, {})])),
         [`GET /v1/collections/${COLLECTION_ID}/drafts`]: () =>
-          contractResponse(
-            "drafts_list",
-            {
-              error: {
-                type: "authorization_error",
-                message: "Published-only API keys cannot read drafts",
-                request_id: "req_1",
-              },
-            },
-            { status: 403 }
-          ),
+          refused("drafts_list", "Published-only API keys cannot read drafts"),
         [`GET /v1/projects/${PROJECT_ID}/assets`]: () =>
-          contractResponse("assets_list", page([])),
+          refused(
+            "assets_list",
+            "The API key is missing the assets:read scope"
+          ),
       },
     })
 
-    await t.ok(["export", "--output", "out"])
-    expect(t.err()).toContain("Skipped drafts: Published-only API keys")
-    expect(JSON.parse(t.text("out/manifest.json")).collections).toEqual([
-      { slug: "posts", records: 1 },
-    ])
+    await t.ok(["--json", "export", "--output", "out"])
+    const manifest = JSON.parse(t.text("out/manifest.json"))
+    expect(manifest).toMatchObject({
+      collections: [{ slug: "posts", records: 1 }],
+      skipped: {
+        drafts: "Published-only API keys cannot read drafts",
+        assets: "The API key is missing the assets:read scope",
+      },
+    })
+    expect(manifest.collections[0]).not.toHaveProperty("drafts")
+    expect(JSON.parse(t.out())).toEqual(manifest)
+    expect(t.err()).toBe("")
     expect(Object.keys(t.written).some((p) => p.includes("drafts/"))).toBe(
       false
     )
+
+    // Without --json, a person reads it on stderr.
+    await t.ok(["export", "--output", "again"])
+    expect(t.err().split("\n")).toEqual(
+      expect.arrayContaining([
+        "Skipped drafts: Published-only API keys cannot read drafts",
+        "Skipped assets: The API key is missing the assets:read scope",
+      ])
+    )
+  })
+
+  // Progress goes to stderr for people; a script reading --json gets one
+  // document there, the error.
+  it("with --json, leaves only the error on stderr when it fails", async () => {
+    const refused = (operation: string, message: string, status: number) =>
+      contractResponse(
+        operation,
+        {
+          error: { type: "authorization_error", message, request_id: "req_1" },
+        },
+        { status }
+      )
+    const t = testRuntime({
+      routes: {
+        "GET /v1/me": me,
+        [`GET /v1/projects/${PROJECT_ID}/collections`]: () =>
+          contractResponse("collections_list", page([collection()])),
+        [`GET /v1/collections/${COLLECTION_ID}/records`]: () =>
+          contractResponse("records_list", page([record(REC_A, {})])),
+        [`GET /v1/collections/${COLLECTION_ID}/drafts`]: () =>
+          refused(
+            "drafts_list",
+            "Published-only API keys cannot read drafts",
+            403
+          ),
+        [`GET /v1/projects/${PROJECT_ID}/assets`]: () =>
+          refused(
+            "assets_list",
+            "The API key is missing the assets:read scope",
+            403
+          ),
+      },
+    })
+
+    expect(
+      await run(
+        ["--json", "export", "--output", "out", "--include-files"],
+        t.runtime
+      )
+    ).toBe(ExitCode.ApiError)
+    expect(JSON.parse(t.err())).toMatchObject({
+      error: { message: "The API key is missing the assets:read scope" },
+    })
   })
 
   // Paths come from the API's slugs and IDs: a hostile or compromised API
@@ -5393,7 +5502,12 @@ describe("paged lists", () => {
 // message is commander's, a pattern checks the parts that are ours.
 describe("usage errors, refused before calling the API", () => {
   const ASSET = asset().id
-  const POSITIVE = "must be a positive integer"
+  // Commander names the option or argument and quotes the value, in its own
+  // order; the rule is ours.
+  const positive = (...named: string[]) =>
+    new RegExp(
+      `${named.join(".*")}.*It must be a whole number of 1 or more\\.$`
+    )
   // `help`: commander's own refusal, printed with the command's help.
   const cases: { argv: string[]; message: string | RegExp; help?: true }[] = [
     {
@@ -5402,11 +5516,13 @@ describe("usage errors, refused before calling the API", () => {
     },
     {
       argv: ["fields", "add", "posts", "size", "--type", "float"],
-      message: /^Unknown field type "float"\. Use one of: text, /,
+      message: /--type.*'float'.*It must be one of: text, /,
+      help: true,
     },
     {
       argv: ["fields", "migrate", "posts", "size", "--type", "float"],
-      message: /^Unknown field type "float"\. Use one of: text, /,
+      message: /--type.*'float'.*It must be one of: text, /,
+      help: true,
     },
     {
       argv: [
@@ -5480,7 +5596,8 @@ describe("usage errors, refused before calling the API", () => {
     },
     {
       argv: ["fields", "update", "posts", "size", "--max", "ten"],
-      message: "--max must be a number",
+      message: /--max.*'ten'.*It must be a number\.$/,
+      help: true,
     },
     {
       argv: [
@@ -5580,19 +5697,23 @@ describe("usage errors, refused before calling the API", () => {
     },
     {
       argv: ["records", "diff", REC_A, "--from", "one", "--to", "2"],
-      message: `--from ${POSITIVE}`,
+      message: positive("--from", "'one'"),
+      help: true,
     },
     {
       argv: ["records", "revision", REC_A, "0"],
-      message: `<revision> ${POSITIVE}`,
+      message: positive("'0'", "'revision'"),
+      help: true,
     },
     {
       argv: ["records", "revert", REC_A, "1.5"],
-      message: `<revision> ${POSITIVE}`,
+      message: positive("'1\\.5'", "'revision'"),
+      help: true,
     },
     {
       argv: ["records", "publish", REC_A, "--if-revision", ""],
-      message: `--if-revision ${POSITIVE}`,
+      message: positive("--if-revision", "''"),
+      help: true,
     },
     {
       argv: ["records", "bulk", "publish", "posts"],
@@ -5657,8 +5778,10 @@ describe("usage errors, refused before calling the API", () => {
         "--alt describes one file: upload the files one at a time to give each its own",
     },
     {
-      argv: ["assets", "list", "--kind", "photo"],
-      message: '--kind takes image, video, audio, document, other, not "photo"',
+      argv: ["assets", "list", "--kind", "image,photo"],
+      message:
+        /--kind.*'image,photo'.*"photo" isn't a kind: use image, video, audio, document, other\.$/,
+      help: true,
     },
     {
       argv: ["assets", "url", ASSET, "--fit", "crop"],
@@ -5666,12 +5789,24 @@ describe("usage errors, refused before calling the API", () => {
       help: true,
     },
     {
+      argv: ["assets", "url", ASSET, "--quality", "101"],
+      message: /--quality.*'101'.*It must be a whole number from 1 to 100\.$/,
+      help: true,
+    },
+    {
       argv: ["audit", "--limit", "ten"],
-      message: `--limit ${POSITIVE}`,
+      message: positive("--limit", "'ten'"),
+      help: true,
+    },
+    {
+      argv: ["audit", "--limit", "1e2"],
+      message: positive("--limit", "'1e2'"),
+      help: true,
     },
     {
       argv: ["search", "shoes", "--limit", "ten"],
-      message: `--limit ${POSITIVE}`,
+      message: positive("--limit", "'ten'"),
+      help: true,
     },
     {
       argv: ["search", "shoes", "--filter", "price<5"],

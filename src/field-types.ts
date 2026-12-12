@@ -1,5 +1,7 @@
 import type { FieldType } from "@nohead/sdk"
 
+import { isObject } from "./input.ts"
+
 export type { FieldType }
 
 // Every type the API has: the Record fails to compile when one is missing.
@@ -23,14 +25,11 @@ export const FIELD_TYPES = Object.keys(TYPES) as FieldType[]
 export const isFieldType = (value: string): value is FieldType =>
   Object.hasOwn(TYPES, value)
 
-const isGroup = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-
 const absent = (value: unknown) =>
   value === undefined ||
   value === null ||
   value === "" ||
-  (isGroup(value) && Object.keys(value).length === 0)
+  (isObject(value) && Object.keys(value).length === 0)
 
 /**
  * The change that turns a field's options into `next`, as the API merges it
@@ -49,7 +48,7 @@ export function configurationChange(
   for (const [key, value] of Object.entries(next)) {
     if (absent(value)) continue
     const have = current[key]
-    if (key === "search" && isGroup(value) && isGroup(have)) {
+    if (key === "search" && isObject(value) && isObject(have)) {
       const settings = configurationChange(have, value)
       if (Object.keys(settings).length > 0) change[key] = settings
     } else if (JSON.stringify(value) !== JSON.stringify(have))

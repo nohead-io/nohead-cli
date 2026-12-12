@@ -28,7 +28,7 @@ describe("printNotice", () => {
       const t = testRuntime({})
       t.runtime.colors = { stdout: false, stderr: colors }
 
-      printNotice({ runtime: t.runtime } as CommandContext, notice)
+      printNotice({ runtime: t.runtime, options: {} } as CommandContext, notice)
 
       expect(t.err()).toBe(written)
     }

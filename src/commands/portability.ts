@@ -18,9 +18,10 @@ import {
   unwrap,
   type ErrorBody,
 } from "../errors.ts"
-import { isObject, parseJsonObject, readSource } from "../input.ts"
+import { isObject, parseJsonObject, readSource, usageError } from "../input.ts"
 import {
   count,
+  inlineDetails,
   printNotice,
   printResult,
   toJson,
@@ -29,6 +30,7 @@ import {
 import {
   fromCollections,
   fromYaml,
+  SLUG,
   toYaml,
   type CollectionSpec,
 } from "../schema/format.ts"
@@ -60,6 +62,8 @@ export interface Manifest {
   assets?: number
   /** `drafts` is left out by exports from before drafts. */
   collections: { slug: string; records: number; drafts?: number }[]
+  /** What the key couldn't read, and why: an export with it isn't whole. */
+  skipped?: { drafts?: string; assets?: string }
 }
 
 const ASSET_ID = /^ast_[0-9A-Z]{26}$/
@@ -80,8 +84,6 @@ function isManifestCollection(entry: unknown): entry is ManifestCollection {
     (entry.drafts === undefined || isCount(entry.drafts))
   )
 }
-// The API's slug format (Sluggable): safe as a file name.
-const SLUG = /^[a-z][a-z0-9_-]{0,62}$/
 
 /**
  * Export paths are built from collection slugs and asset IDs, which come
@@ -234,6 +236,7 @@ export function registerPortability(
         const counts: Manifest["collections"] = []
         // Published-only keys can't read drafts; their export goes without.
         let draftsReadable = true
+        const skipped: NonNullable<Manifest["skipped"]> = {}
         for (const collection of remote) {
           const records = await allRecords(ctx, collection.id, { limit: 100 })
           if (options.includeDeleted)
@@ -277,6 +280,7 @@ export function registerPortability(
             } catch (error) {
               if (!isForbidden(error)) throw error
               draftsReadable = false
+              skipped.drafts = error.body.message
               printNotice(ctx, `Skipped drafts: ${error.body.message}`)
             }
           }
@@ -302,6 +306,7 @@ export function registerPortability(
           assets = await allAssets(ctx)
         } catch (error) {
           if (!isForbidden(error) || options.includeFiles) throw error
+          skipped.assets = error.body.message
           printNotice(ctx, `Skipped assets: ${error.body.message}`)
         }
         await ctx.runtime.writeFile(
@@ -339,6 +344,7 @@ export function registerPortability(
           include_files: options.includeFiles,
           assets: assets.length,
           collections: counts,
+          skipped: Object.keys(skipped).length > 0 ? skipped : undefined,
         }
         await ctx.runtime.writeFile(
           join(options.output, "manifest.json"),
@@ -366,10 +372,7 @@ export function registerPortability(
         "manifest.json"
       ) as unknown as Manifest
       if (manifest.format !== "nohead-export" || manifest.version !== 1)
-        throw new CliError(ExitCode.Usage, {
-          type: "invalid_request",
-          message: `${dir} is not a nohead export (version 1)`,
-        })
+        throw usageError(`${dir} is not a nohead export (version 1)`)
 
       // Schema: the same planner as schema push, without field migrations.
       const schemaFile = join(dir, "schema.yaml")
@@ -385,13 +388,12 @@ export function registerPortability(
         planChanges(desired, fromCollections(remote), remote)
       )
       if (changes.some((c) => c.kind === "migrate_field")) {
-        throw new CliError(ExitCode.Usage, {
-          type: "invalid_request",
-          message: `The project has fields of another type than the export, so import into an empty project or migrate them first: ${changes
+        throw usageError(
+          `The project has fields of another type than the export, so import into an empty project or migrate them first: ${changes
             .filter((c) => c.kind === "migrate_field")
             .map(describeChange)
-            .join("; ")}`,
-        })
+            .join("; ")}`
+        )
       }
       for (const change of changes) printNotice(ctx, describeChange(change))
       const { ids } = await applyPlan(ctx, remote, changes, {
@@ -412,23 +414,19 @@ export function registerPortability(
           `Imported ${count(result.created, "record")} into ${count(result.collections, "collection")} (${result.relinked} with relations, ${result.published} published), ${count(result.drafts, "draft")} and ${count(assetIds.size, "file")}.`,
           ...(result.droppedAssets > 0
             ? [
-                `  ${result.droppedAssets} asset value(s) were left out: export with --include-files to bring the files along.`,
+                `  Left out ${count(result.droppedAssets, "asset value")}: export with --include-files to bring the files along.`,
               ]
             : []),
           ...result.failed.map(
             (f) =>
-              `  ${f.collection} ${f.record}: ${f.error.message}${(
-                f.error.details ?? []
-              )
-                .map((d) => `; ${d.field ? `${d.field}: ` : ""}${d.message}`)
-                .join("")}`
+              `  ${f.collection} ${f.record}: ${f.error.message}${inlineDetails(f.error)}`
           ),
         ].join("\n")
       )
       if (result.failed.length > 0)
         throw new CliError(ExitCode.ApiError, {
           type: "validation_error",
-          message: `${result.failed.length} record(s) or draft(s) failed to import`,
+          message: `${count(result.failed.length, "record or draft", "records or drafts")} failed to import`,
         })
     })
 }

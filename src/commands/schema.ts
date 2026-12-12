@@ -28,6 +28,19 @@ import { configurationChange } from "../field-types.ts"
 
 const DEFAULT_FILE = "nohead.schema.yaml"
 
+/**
+ * The diff command for a file, quoted for a shell where it needs to be. A
+ * leading - would read as an option and a leading = as zsh's command lookup.
+ */
+function diffCommand(file: string) {
+  if (file === DEFAULT_FILE) return "nohead schema diff --json"
+  const path = /^[-=]/.test(file) ? `./${file}` : file
+  const quoted = /^[\w@%+=:,./-]+$/.test(path)
+    ? path
+    : `'${path.replaceAll("'", `'\\''`)}'`
+  return `nohead schema diff ${quoted} --json`
+}
+
 /** Every active collection in the project, across pages. */
 export async function remoteCollections(
   ctx: CommandContext
@@ -201,6 +214,24 @@ function migrationBody(
   }
 }
 
+/** A change's dry run as a migration: what it would do to records. */
+function dryRun(
+  ctx: CommandContext,
+  change: MigrateChange | UpdateChange,
+  ids: Map<string, string>,
+  clearInvalid: boolean,
+  fields: FieldIds,
+  adding: FieldKeys
+) {
+  return unwrap(
+    ctx.api.migrations.create(ids.get(change.slug) ?? change.slug, {
+      field_id: change.field_id,
+      ...migrationBody(change, ids, clearInvalid, fields, adding),
+      dry_run: true,
+    })
+  )
+}
+
 /**
  * Changes that can tighten a field: becoming required, or new options (a
  * shorter max_length, fewer enum options). The API refuses them while records
@@ -280,29 +311,18 @@ async function previewMigrations(
       // that exists (the field's own) still refuses a conversion that isn't
       // possible at all, before anything is created.
       const own = ids.get(change.slug) ?? change.slug
-      await unwrap(
-        ctx.api.migrations.create(own, {
-          field_id: change.field_id,
-          ...migrationBody(
-            change,
-            new Map(ids).set(target, own),
-            clearInvalid,
-            fields,
-            adding
-          ),
-          dry_run: true,
-        })
+      await dryRun(
+        ctx,
+        change,
+        new Map(ids).set(target, own),
+        clearInvalid,
+        fields,
+        adding
       )
       waiting.push({ change, target })
       continue
     }
-    const preview = await unwrap(
-      ctx.api.migrations.create(ids.get(change.slug) ?? change.slug, {
-        field_id: change.field_id,
-        ...migrationBody(change, ids, clearInvalid, fields, adding),
-        dry_run: true,
-      })
-    )
+    const preview = await dryRun(ctx, change, ids, clearInvalid, fields, adding)
     previews.push({ change, preview })
   }
   return { previews, waiting }
@@ -424,17 +444,11 @@ export async function applyPlan(
   const adding = fieldsAdded(todo)
   for (const change of todo.filter(tightens)) {
     if (newTarget(change, todo)) continue
-    const preview = await unwrap(
-      ctx.api.migrations.create(ids.get(change.slug) ?? change.slug, {
-        field_id: change.field_id,
-        ...migrationBody(change, ids, false, fieldIds, adding),
-        dry_run: true,
-      })
-    )
+    const preview = await dryRun(ctx, change, ids, false, fieldIds, adding)
     if (preview.records.invalid > 0)
       throw new CliError(ExitCode.ApiError, {
         type: "validation_error",
-        message: `${change.slug}.${change.key}: ${preview.records.invalid} record(s) do not meet the new settings (missing or no longer valid values), so nothing was changed; fix them, or migrate the field with a backfill (nohead fields migrate --help)`,
+        message: `${change.slug}.${change.key}: ${count(preview.records.invalid, "record")} would not meet the new settings (missing or no longer valid values), so nothing was changed; fix them, or migrate the field with a backfill (nohead fields migrate --help)`,
       })
   }
 
@@ -455,7 +469,7 @@ export async function applyPlan(
     if (preview.records.invalid > 0 && !options.clearInvalid) {
       throw new CliError(ExitCode.ApiError, {
         type: "validation_error",
-        message: `${change.slug}.${change.key}: ${preview.records.invalid} record(s) have values that cannot be converted, so nothing was changed; fix them or push with --clear-invalid`,
+        message: `${change.slug}.${change.key}: values in ${count(preview.records.invalid, "record")} cannot be converted, so nothing was changed; fix them or push with --clear-invalid`,
       })
     }
   }
@@ -469,6 +483,16 @@ export async function applyPlan(
   // Relations that list fields this push adds to their target are added
   // last, once those exist.
   const last: { slug: string; field: FieldSpec }[] = []
+  const addField = async (slug: string, field: FieldSpec) => {
+    const added = await unwrap(
+      ctx.api.fields.create(
+        ids.get(slug)!,
+        fieldBody(field, ids, fieldIds),
+        writes
+      )
+    )
+    fieldIds.get(slug)?.set(added.key, added.id)
+  }
   const listsUnknown = (field: FieldSpec) => {
     const known = fieldIds.get(String(field.options.collection))
     return RELATED_LISTS.some((setting) => {
@@ -516,14 +540,7 @@ export async function applyPlan(
       last.push({ slug, field })
       continue
     }
-    const added = await unwrap(
-      ctx.api.fields.create(
-        ids.get(slug)!,
-        fieldBody(field, ids, fieldIds),
-        writes
-      )
-    )
-    fieldIds.get(slug)?.set(added.key, added.id)
+    await addField(slug, field)
   }
 
   // Field changes that list fields of their target go after the rest,
@@ -548,30 +565,19 @@ export async function applyPlan(
         await unwrap(
           ctx.api.collections.update(
             change.id,
+            // Only what changed: what is undefined isn't sent.
             {
-              ...(change.name !== undefined ? { name: change.name } : {}),
-              ...(change.description !== undefined
-                ? { description: change.description }
-                : {}),
-              ...(change.public_search !== undefined
-                ? { public_search: change.public_search }
-                : {}),
+              name: change.name,
+              description: change.description,
+              public_search: change.public_search,
             },
             writes
           )
         )
         break
-      case "add_field": {
-        const added = await unwrap(
-          ctx.api.fields.create(
-            ids.get(change.slug)!,
-            fieldBody(change.field, ids, fieldIds),
-            writes
-          )
-        )
-        fieldIds.get(change.slug)?.set(added.key, added.id)
+      case "add_field":
+        await addField(change.slug, change.field)
         break
-      }
       case "update_field": {
         const { key, name, required, options: fieldOptions } = change.changes
         const configuration = fieldOptions
@@ -619,16 +625,7 @@ export async function applyPlan(
     applied++
   }
 
-  for (const { slug, field } of last) {
-    const added = await unwrap(
-      ctx.api.fields.create(
-        ids.get(slug)!,
-        fieldBody(field, ids, fieldIds),
-        writes
-      )
-    )
-    fieldIds.get(slug)?.set(added.key, added.id)
-  }
+  for (const { slug, field } of last) await addField(slug, field)
 
   // Fields added after their collection was created came last: put the new
   // collections' fields in the file's order. (Their IDs are known in the
@@ -812,18 +809,15 @@ export function registerSchema(
 
         const migrations = todo.filter((c) => c.kind === "migrate_field")
         if (migrations.length > 0 && !options.allowMigrations) {
-          throw new CliError(ExitCode.Usage, {
-            type: "invalid_request",
-            message:
-              "The file changes field types or multiple, which rewrites record values; review them with `nohead fields migrate --dry-run`, then push with --allow-migrations",
-          })
+          throw usageError(
+            "The file changes field types or multiple, which rewrites record values; review them with `nohead fields migrate --dry-run`, then push with --allow-migrations"
+          )
         }
+        // With --json the plan above was left out: schema diff has it.
         if (!options.yes)
-          throw new CliError(ExitCode.Usage, {
-            type: "invalid_request",
-            message:
-              "Nothing was changed; run again with --yes to apply this plan",
-          })
+          throw usageError(
+            `Nothing was changed; run again with --yes to apply ${ctx.options.json ? `the changes \`${diffCommand(file)}\` lists` : "this plan"}`
+          )
 
         const { applied } = await applyPlan(ctx, remote, todo, options)
 

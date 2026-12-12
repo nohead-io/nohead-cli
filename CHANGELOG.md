@@ -12,6 +12,31 @@ release's section is its GitHub release's notes.
 - When the sign-in of `nohead login` was revoked in Nohead, a command says
   to run `nohead login` again, as it does once the sign-in expires, rather
   than only that its token was refused.
+- **Breaking:** with `--json`, stderr carries only the error, as one JSON
+  document: progress and summary lines (`Exported 2 posts records`,
+  `Uploaded …`, a migration's status) are left out. That includes the plan
+  `schema push` prints before it asks for `--yes`: its refusal points to
+  `schema diff --json`, which has it on stdout. What stays: the browser
+  sign-in's instructions and the wait for an API key on stdin.
+- `export` records what its key couldn't read in the manifest: `skipped`
+  has the reason for drafts or assets left out, for scripts that check an
+  export is whole (with `--json`, stdout prints the manifest).
+- **Breaking:** an option or argument that takes a number, an asset kind or
+  a field type names it and the value in its error, then shows the
+  command's help, like commander's own refusals. A number is digits only:
+  `0x10`, `1e2` and `+5` are refused. `--limit ten` now says
+  `option '--limit <n>' argument 'ten' is invalid. It must be a whole number of 1 or more.`
+  rather than `--limit must be a positive integer`. The exit code is still
+  2, and `--json` still prints the error envelope.
+- `--expand` reads its comma-separated list as the other list options do
+  (`--events`, `--options`, `--kind`): spaces around an item and empty items
+  are dropped, so `--expand "author, tags"` works.
+- `assets upload` and `import` give up on a stalled API call after the usual
+  60 seconds. Only the file's transfer gets longer for a large file; before,
+  the calls around it did too.
+- `schema push` and `import` say `1 record` or `2 records` where they said
+  `record(s)`, and a failed line of `records import` lists its details as
+  `import` does (`; title: is required`).
 
 ## 0.13.1
 

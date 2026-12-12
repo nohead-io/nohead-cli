@@ -1,4 +1,4 @@
-import { Option, type Command } from "commander"
+import { InvalidArgumentError, Option, type Command } from "commander"
 
 import type { Collection, Field, FieldCreate, FieldUpdate } from "@nohead/sdk"
 import type { CommandContext } from "../context.ts"
@@ -9,7 +9,7 @@ import {
   type FieldType,
 } from "../field-types.ts"
 import { unwrap, unwrapFind } from "../errors.ts"
-import { isObject, toFieldKey, usageError } from "../input.ts"
+import { isObject, list, number, toFieldKey, usageError } from "../input.ts"
 import { searchOf } from "../schema/format.ts"
 import { printResult, table } from "../output.ts"
 import { pageQuery, printList, withPaging, type PageOptions } from "../pages.ts"
@@ -19,17 +19,11 @@ import { apiOptions, fieldIdsOf } from "./schema.ts"
 export function fieldType(value: string): FieldType {
   const type = value.replace(/-/g, "_")
   if (!isFieldType(type)) {
-    throw usageError(
-      `Unknown field type ${JSON.stringify(value)}. Use one of: ${FIELD_TYPES.join(", ")}`
+    throw new InvalidArgumentError(
+      `It must be one of: ${FIELD_TYPES.join(", ")}.`
     )
   }
   return type
-}
-
-function number(value: string, flag: string): number {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) throw usageError(`${flag} must be a number`)
-  return parsed
 }
 
 export interface ConfigOptions {
@@ -55,12 +49,6 @@ export interface ConfigOptions {
   format?: string | false
   unique?: boolean
 }
-
-const list = (value: string) =>
-  value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean)
 
 /**
  * Type-specific configuration from flags for `field` (its key, and its
@@ -203,23 +191,19 @@ export function withConfigFlags(command: Command): Command {
     .option(
       "--min-length <n>",
       "minimum length for text, long text and rich text fields",
-      (value) => number(value, "--min-length")
+      number
     )
     .option(
       "--max-length <n>",
       "maximum length for text, long text and rich text fields",
-      (value) => number(value, "--max-length")
+      number
     )
     .option(
       "--accepted-types <list>",
       "asset fields: MIME types or type/* wildcards new values must have, comma-separated"
     )
-    .option("--min <n>", "minimum for number fields", (value) =>
-      number(value, "--min")
-    )
-    .option("--max <n>", "maximum for number fields", (value) =>
-      number(value, "--max")
-    )
+    .option("--min <n>", "minimum for number fields", number)
+    .option("--max <n>", "maximum for number fields", number)
     .option("--description <text>", "help text shown to editors")
     .option("--include-time", "date fields: a date and a time, not a day")
     .option("--no-include-time", "date fields: a day, with no time")

@@ -3,7 +3,7 @@ import type { Command } from "commander"
 import type { SearchIndex } from "@nohead/sdk"
 import type { CommandContext } from "../context.ts"
 import { unwrap } from "../errors.ts"
-import { collect, positiveInteger, usageError } from "../input.ts"
+import { collect, integer, usageError } from "../input.ts"
 import { parseFilters } from "../filters.ts"
 import { details, printResult, table } from "../output.ts"
 import { recordLabel, recordStatus } from "./records.ts"
@@ -37,12 +37,7 @@ export function registerSearch(
       "--sort <sort>",
       "created_at, updated_at, published_at or a sortable field; - for descending"
     )
-    .option(
-      "--limit <n>",
-      "results (1-100)",
-      (value) => positiveInteger(value, "--limit"),
-      20
-    )
+    .option("--limit <n>", "results (1-100)", integer(), 20)
     .action(
       async (
         query: string,

@@ -25,6 +25,7 @@ import {
   type Runtime,
 } from "./context.ts"
 import { CliError, ExitCode, type ErrorBody } from "./errors.ts"
+import { usageError } from "./input.ts"
 import { printError } from "./output.ts"
 import { findLinkFile, type LinkFile } from "./project.ts"
 import { VERSION } from "./version.ts"
@@ -155,10 +156,7 @@ function usage(error: CommanderError): ErrorBody {
 function unexpected(error: unknown): CliError {
   const system = error as NodeJS.ErrnoException
   if (error instanceof Error && typeof system.code === "string" && system.path)
-    return new CliError(ExitCode.Usage, {
-      type: "invalid_request",
-      message: `${system.path}: ${error.message}`,
-    })
+    return usageError(`${system.path}: ${error.message}`)
   return new CliError(ExitCode.Internal, {
     type: "internal_error",
     message: `Unexpected error: ${error instanceof Error ? error.message : String(error)}`,

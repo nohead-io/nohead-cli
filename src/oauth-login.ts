@@ -138,7 +138,8 @@ export async function oauthLogin(
   apiUrl: string
 ): Promise<SavedConnection | PendingLogin> {
   const { runtime } = ctx
-  const say = (message: string | Styled) => printNotice(ctx, message)
+  const say = (message: string | Styled) =>
+    printNotice(ctx, message, { evenWithJson: true })
   const base = apiBase(apiUrl)
   const verifier = base64url(randomBytes(32))
   const state = base64url(randomBytes(16))

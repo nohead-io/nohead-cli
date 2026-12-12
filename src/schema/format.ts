@@ -104,7 +104,8 @@ const FIELD_KEYS = [
   ...OPTION_KEYS,
 ]
 const COLLECTION_KEYS = ["name", "description", "public_search", "fields"]
-const SLUG = /^[a-z][a-z0-9_-]{0,62}$/
+/** The API's slug format: safe as a file name, too. */
+export const SLUG = /^[a-z][a-z0-9_-]{0,62}$/
 const FIELD_KEY = /^[a-z][a-z0-9_]{0,62}$/
 
 /**

@@ -17,7 +17,7 @@ export function registerLink(program: Command, context: () => CommandContext) {
     .argument("<project>", "project ID (prj_...)")
     .action(async (project: string) => {
       const ctx = context()
-      const { runtime, options } = ctx
+      const { runtime } = ctx
       if (!project.startsWith("prj_"))
         throw usageError(`${project} is not a project ID (prj_...)`)
       // Linking comes first in a fresh checkout, so a missing key is only
@@ -42,7 +42,7 @@ export function registerLink(program: Command, context: () => CommandContext) {
         { project, link_file: path, saved_key: saved },
         () => `Linked ${path} to project ${project}.`
       )
-      if (!saved && !options.json)
+      if (!saved)
         printNotice(
           ctx,
           `No API key is saved for project ${project}: run \`nohead login\` here to sign in to it.`
