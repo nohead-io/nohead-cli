@@ -60,15 +60,6 @@ export type Change =
     }
   | { kind: "unmanaged"; slug: string; key?: string }
 
-const normalize = (options: Record<string, unknown>) =>
-  JSON.stringify(
-    Object.fromEntries(
-      Object.entries(options)
-        .filter(([, v]) => v !== undefined && v !== null && v !== "")
-        .sort(([a], [b]) => a.localeCompare(b))
-    )
-  )
-
 export function planChanges(
   desired: CollectionSpec[],
   current: CollectionSpec[],
@@ -198,8 +189,8 @@ export function planChanges(
       } = { ...rename }
       if (field.name !== have.name) update.name = field.name
       if (field.required !== have.required) update.required = field.required
-      if (normalize(field.options) !== normalize(have.options))
-        update.options = configurationChange(have.options, field.options)
+      const options = configurationChange(have.options, field.options)
+      if (Object.keys(options).length > 0) update.options = options
       if (Object.keys(update).length > 0)
         changes.push({
           kind: "update_field",

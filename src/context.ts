@@ -211,8 +211,8 @@ export function createApi(options: {
     // The runtime's fetch takes a Request.
     fetch: (input, init) => options.fetch(new Request(input, init)),
     headers: { "Nohead-Client": `cli/${VERSION}` },
-    // The SDK's per-attempt timeout (60 s) for API calls; uploads set their
-    // own from the file's size (uploadAsset).
+    // The SDK's per-attempt timeout (60 s) for API calls; it gives an
+    // upload's transfer longer, by the file's size.
     maxRetries: 3,
     // They would go to stderr past the runtime, and into --json output.
     warnings: false,

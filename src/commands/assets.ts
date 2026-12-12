@@ -17,8 +17,9 @@ function size(bytes: number): string {
 }
 
 /**
- * The longest an upload attempt or a download may take: the file at 64 KB/s
- * (a slow connection), and at least a minute. 100 MB gets about 27 minutes.
+ * The longest a download may take: the file at 64 KB/s (a slow connection),
+ * and at least a minute. 100 MB gets about 27 minutes. The SDK gives an
+ * upload's transfer the same.
  */
 const transferTimeout = (bytes: number) => Math.max(60_000, bytes / 64)
 
@@ -48,10 +49,7 @@ export async function uploadAsset(
         ...(file.contentType && { content_type: file.contentType }),
         ...(file.alt && { alt: file.alt }),
       },
-      {
-        ...ctx.writeOptions(idempotencyKey),
-        timeout: transferTimeout(file.bytes.byteLength),
-      }
+      ctx.writeOptions(idempotencyKey)
     )
   )
 }

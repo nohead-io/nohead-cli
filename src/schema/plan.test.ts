@@ -329,6 +329,30 @@ collections:
     ])
   })
 
+  // Specs as another reader could hand them over, not as fromYaml orders them.
+  it("plans no update for options that say the same in another order", () => {
+    const searched = collection({
+      slug: "posts",
+      fields: [
+        field({
+          key: "title",
+          name: "Title",
+          configuration: { search: { filterable: true, sortable: true } },
+        }),
+      ],
+    })
+    const [have] = fromCollections([searched])
+    const want = {
+      ...have,
+      fields: have.fields.map((spec) => ({
+        ...spec,
+        options: { search: { sortable: true, filterable: true } },
+      })),
+    }
+
+    expect(planChanges([want], [have], [searched])).toEqual([])
+  })
+
   it("includes collections in public search, and takes them out", () => {
     const public_ = [authors, { ...posts, public_search: true }]
 

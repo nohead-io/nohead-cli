@@ -545,10 +545,7 @@ export function registerRecords(
       options: PageOptions & { sort?: "at" | "-at" }
     ) => {
       const ctx = context()
-      const query = {
-        ...(options.sort && { sort: options.sort }),
-        ...pageQuery(options),
-      }
+      const query = { sort: options.sort, ...pageQuery(options) }
       await printList(
         ctx,
         options.all,
@@ -611,18 +608,17 @@ export function registerRecords(
       }
     ) => {
       const ctx = context()
-      const createdAt = {
-        ...(options.since ? { gte: options.since } : {}),
-        ...(options.until ? { lt: options.until } : {}),
-      }
-      const filter = {
-        ...(options.operation ? { operation: options.operation } : {}),
-        ...(options.actor ? { actor_id: options.actor } : {}),
-        ...(Object.keys(createdAt).length ? { created_at: createdAt } : {}),
-      }
+      // The SDK leaves out what is undefined; an empty value counts as none.
       const query = {
         ...pageQuery(options),
-        ...(Object.keys(filter).length ? { filter } : {}),
+        filter: {
+          operation: options.operation,
+          actor_id: options.actor || undefined,
+          created_at: {
+            gte: options.since || undefined,
+            lt: options.until || undefined,
+          },
+        },
       }
       await printList(
         ctx,
