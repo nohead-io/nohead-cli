@@ -1558,6 +1558,17 @@ describe("schema pull, diff and push refusals", () => {
     )
   })
 
+  it("names the file push was given in the diff it points --json to", async () => {
+    const t = project({ "it's mine.yaml": ADDS_BODY[FILE] })
+
+    expect(
+      await run(["--json", "schema", "push", "it's mine.yaml"], t.runtime)
+    ).toBe(ExitCode.Usage)
+    expect(JSON.parse(t.err()).error.message).toContain(
+      "`nohead schema diff 'it'\\''s mine.yaml' --json`"
+    )
+  })
+
   it("refuses a push that migrates a field without --allow-migrations, before any dry run", async () => {
     const t = project(RETYPES_SUMMARY)
 

@@ -28,6 +28,15 @@ import { configurationChange } from "../field-types.ts"
 
 const DEFAULT_FILE = "nohead.schema.yaml"
 
+/** The diff command for a file, quoted for a shell where it needs to be. */
+function diffCommand(file: string) {
+  if (file === DEFAULT_FILE) return "nohead schema diff --json"
+  const quoted = /^[\w@%+=:,./-]+$/.test(file)
+    ? file
+    : `'${file.replaceAll("'", `'\\''`)}'`
+  return `nohead schema diff ${quoted} --json`
+}
+
 /** Every active collection in the project, across pages. */
 export async function remoteCollections(
   ctx: CommandContext
@@ -803,7 +812,7 @@ export function registerSchema(
         // With --json the plan above was left out: schema diff has it.
         if (!options.yes)
           throw usageError(
-            `Nothing was changed; run again with --yes to apply ${ctx.options.json ? "the changes `nohead schema diff --json` lists" : "this plan"}`
+            `Nothing was changed; run again with --yes to apply ${ctx.options.json ? `the changes \`${diffCommand(file)}\` lists` : "this plan"}`
           )
 
         const { applied } = await applyPlan(ctx, remote, todo, options)
