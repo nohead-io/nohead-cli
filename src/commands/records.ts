@@ -30,6 +30,7 @@ import {
   parseJsonObject,
   parseTime,
   integer,
+  list,
   readData,
   readSource,
   usageError,
@@ -38,6 +39,8 @@ import {
   count,
   details,
   formatValue,
+  inlineDetails,
+  optional,
   printNotice,
   printResult,
   table,
@@ -51,7 +54,7 @@ interface ListOptions extends PageOptions {
   filter?: string[]
   deleted: boolean
   sort?: string
-  expand?: string
+  expand?: string[]
 }
 
 export interface DataOptions {
@@ -90,7 +93,7 @@ function listQuery(options: ListOptions): RecordListParams {
     filter,
     sort: options.sort,
     ...pageQuery(options),
-    expand: options.expand?.split(","),
+    expand: options.expand,
   }
 }
 
@@ -163,8 +166,6 @@ function recordDetails(
   record: RecordModel,
   schedule: RecordSchedule | null
 ): string {
-  const optional = (label: string, value: unknown): [string, unknown][] =>
-    value ? [[label, value]] : []
   return details([
     ["id", record.id],
     ["status", recordStatus(record)],
@@ -250,7 +251,8 @@ export function registerRecords(
       )
       .option(
         "--expand <fields>",
-        "relation fields whose records to embed (comma-separated)"
+        "relation fields whose records to embed (comma-separated)",
+        list
       ),
     "record"
   ).action(async (collection: string, options: ListOptions) => {
@@ -370,12 +372,17 @@ export function registerRecords(
     .argument("<id>", "record ID")
     .option(
       "--expand <fields>",
-      "relation fields whose records to embed (comma-separated)"
+      "relation fields whose records to embed (comma-separated)",
+      list
     )
-    .action(async (id: string, options: { expand?: string }) => {
+    .action(async (id: string, options: { expand?: string[] }) => {
       const ctx = context()
       const [record, schedule] = await Promise.all([
-        unwrap(ctx.api.records.get(id, { expand: options.expand?.split(",") })),
+        unwrap(
+          ctx.api.records.get(id, {
+            expand: options.expand,
+          })
+        ),
         // Published-only keys may not read schedules: show the record.
         scheduleOf(ctx, id).catch((error: unknown) => {
           if (isForbidden(error)) return null
@@ -824,14 +831,14 @@ export function registerRecords(
             `Imported ${count(created.length, "record")}`,
             ...failed.map(
               (f) =>
-                `  line ${f.line}: ${f.error.message}${(f.error.details ?? []).map((d) => ` (${d.field ?? ""} ${d.message})`).join("")}`
+                `  line ${f.line}: ${f.error.message}${inlineDetails(f.error)}`
             ),
           ].join("\n")
         )
         if (failed.length > 0) {
           throw new CliError(ExitCode.ApiError, {
             type: "validation_error",
-            message: `${failed.length} line(s) failed to import`,
+            message: `${count(failed.length, "line")} failed to import`,
           })
         }
       }

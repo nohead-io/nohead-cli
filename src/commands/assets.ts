@@ -6,7 +6,7 @@ import type { Asset, AssetKind } from "@nohead/sdk"
 import { imageUrl } from "@nohead/sdk/images"
 import { requestKey, type CommandContext } from "../context.ts"
 import { CliError, ExitCode, storageUnreachable, unwrap } from "../errors.ts"
-import { integer, usageError } from "../input.ts"
+import { integer, list, usageError } from "../input.ts"
 import { details, printNotice, printResult, table } from "../output.ts"
 import { pageQuery, printList, withPaging, type PageOptions } from "../pages.ts"
 
@@ -373,10 +373,7 @@ const ASSET_KINDS: AssetKind[] = [
  * Empty pieces (`image,`) are skipped.
  */
 function kinds(value: string): AssetKind[] {
-  const names = value
-    .split(",")
-    .map((name) => name.trim())
-    .filter(Boolean)
+  const names = list(value)
   if (names.length === 0)
     throw usageError(`--kind takes ${ASSET_KINDS.join(", ")}`)
   return names.map((name) => {

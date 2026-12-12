@@ -113,6 +113,16 @@ export function printError(
   runtime.stderr(`${render(lines, runtime.colors.stderr)}\n`)
 }
 
+/**
+ * An API error's details after its message on one line: "; title: is
+ * required" for each.
+ */
+export function inlineDetails(error: ErrorBody): string {
+  return (error.details ?? [])
+    .map((d) => `; ${d.field ? `${d.field}: ` : ""}${d.message}`)
+    .join("")
+}
+
 /** A count with its noun: "1 record", "2 records". */
 export function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`
@@ -144,6 +154,11 @@ export function table(headers: string[], rows: string[][]): string {
     line(widths.map((w) => "-".repeat(w))),
     ...rows.map(line),
   ].join("\n")
+}
+
+/** An entry for `details` only when it has a value. */
+export function optional(label: string, value: unknown): [string, unknown][] {
+  return value ? [[label, value]] : []
 }
 
 /** "key: value" lines for a single object. */

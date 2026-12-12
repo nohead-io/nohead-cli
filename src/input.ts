@@ -164,6 +164,14 @@ export function number(value: string): number {
   return parsed
 }
 
+/** A comma-separated option's items, trimmed; empty ones (`a,,b`, `a,`) dropped. */
+export function list(value: string): string[] {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
 /** Repeatable option collector for commander. */
 export function collect(value: string, previous: string[] = []): string[] {
   return [...previous, value]

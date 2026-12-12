@@ -235,7 +235,8 @@ async function readPiped(ctx: CommandContext): Promise<string> {
     () =>
       printNotice(
         ctx,
-        "Waiting for an API key on stdin… (close it, or run in a terminal, to sign in with the browser)"
+        "Waiting for an API key on stdin… (close it, or run in a terminal, to sign in with the browser)",
+        { evenWithJson: true }
       ),
     1000
   )

@@ -3,7 +3,7 @@ import { Option, type Command } from "commander"
 import type { Webhook, WebhookCreate, WebhookUpdate } from "@nohead/sdk"
 import type { CommandContext } from "../context.ts"
 import { unwrap } from "../errors.ts"
-import { usageError } from "../input.ts"
+import { list, usageError } from "../input.ts"
 import { details, printResult, table } from "../output.ts"
 import { pageQuery, printList, withPaging, type PageOptions } from "../pages.ts"
 
@@ -275,11 +275,8 @@ function status(webhook: Webhook): string {
   return webhook.failing_since ? "failing" : "enabled"
 }
 
-function eventTypes(list: string) {
-  const types = list
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean)
+function eventTypes(value: string) {
+  const types = list(value)
   if (types.length === 0)
     throw usageError("--events needs an event type, or * for all")
   return types as WebhookCreate["event_types"]

@@ -7,10 +7,11 @@ import {
   ifRevisionOption,
   parseTime,
   integer,
+  list,
   readData,
   usageError,
 } from "../input.ts"
-import { details, printResult, table } from "../output.ts"
+import { details, optional, printResult, table } from "../output.ts"
 import { pageQuery, printList, withPaging, type PageOptions } from "../pages.ts"
 import { withDataFlags, type DataOptions } from "./records.ts"
 
@@ -29,8 +30,6 @@ function draftTable(drafts: NoheadDraft[]): string {
 }
 
 function draftDetails(draft: NoheadDraft): string {
-  const optional = (label: string, value: unknown): [string, unknown][] =>
-    value ? [[label, value]] : []
   return details([
     ["id", draft.id],
     ["record", draft.record_id],
@@ -92,12 +91,15 @@ export function registerDrafts(
     .argument("<draft>", "draft ID (drf_...)")
     .option(
       "--expand <fields>",
-      "relation fields whose records to embed (comma-separated)"
+      "relation fields whose records to embed (comma-separated)",
+      list
     )
-    .action(async (id: string, options: { expand?: string }) => {
+    .action(async (id: string, options: { expand?: string[] }) => {
       const ctx = context()
       const draft = await unwrap(
-        ctx.api.drafts.get(id, { expand: options.expand?.split(",") })
+        ctx.api.drafts.get(id, {
+          expand: options.expand,
+        })
       )
       printResult(ctx, draft, () => draftDetails(draft))
     })

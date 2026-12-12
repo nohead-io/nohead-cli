@@ -18,7 +18,7 @@ import {
   type LinkFile,
   type ProjectChoice,
 } from "./project.ts"
-import { isObject } from "./input.ts"
+import { isObject, usageError } from "./input.ts"
 import { VERSION } from "./version.ts"
 
 export const DEFAULT_API_URL = "https://api.nohead.io"
@@ -51,10 +51,7 @@ export function requireSecureUrl(url: string) {
     hostname.endsWith(".localhost") ||
     hostname.endsWith(".test")
   if (protocol === "https:" || (protocol === "http:" && local)) return
-  throw new CliError(ExitCode.Usage, {
-    type: "invalid_request",
-    message: `Refusing to send credentials to ${url}: use https`,
-  })
+  throw usageError(`Refusing to send credentials to ${url}: use https`)
 }
 
 /**
@@ -388,25 +385,21 @@ export function createContext(
     const chosen = projectChoice()
     // No key for the project, and connections to several APIs: which one?
     if (!saved && signedInToSeveralApis(config(), apiUrl))
-      throw new CliError(ExitCode.Usage, {
-        type: "invalid_request",
-        message:
-          "Signed in to several APIs: set NOHEAD_API_URL to the one to use",
-      })
+      throw usageError(
+        "Signed in to several APIs: set NOHEAD_API_URL to the one to use"
+      )
     if (!chosen) {
-      throw new CliError(ExitCode.Usage, {
-        type: "invalid_request",
-        message: "Not logged in: run `nohead login`, or set NOHEAD_API_KEY",
-      })
+      throw usageError(
+        "Not logged in: run `nohead login`, or set NOHEAD_API_KEY"
+      )
     }
     const key = savedKeyFor(config(), chosen)
     // A saved key only goes to the API it was saved for: a NOHEAD_API_URL
     // from some project's .envrc must not receive it.
     if (origin(key.api_url) !== origin(baseUrl)) {
-      throw new CliError(ExitCode.Usage, {
-        type: "invalid_request",
-        message: `The API key saved for project ${chosen.project} is for ${key.api_url}, not ${baseUrl}; set NOHEAD_API_KEY to use another API`,
-      })
+      throw usageError(
+        `The API key saved for project ${chosen.project} is for ${key.api_url}, not ${baseUrl}; set NOHEAD_API_KEY to use another API`
+      )
     }
     requireSecureUrl(baseUrl)
     return key.api_key
@@ -433,24 +426,20 @@ export function createContext(
           }).projects.list({ limit: 2 })
         )
         if (projects.length === 1) return projects[0].id
-        throw new CliError(ExitCode.Usage, {
-          type: "invalid_request",
-          message:
-            projects.length === 0
-              ? "The sign-in reaches no projects: run `nohead login` and choose one"
-              : "You can reach several projects: pass --project, set NOHEAD_PROJECT, or run `nohead link <project>` in this folder",
-        })
+        throw usageError(
+          projects.length === 0
+            ? "The sign-in reaches no projects: run `nohead login` and choose one"
+            : "You can reach several projects: pass --project, set NOHEAD_PROJECT, or run `nohead link <project>` in this folder"
+        )
       }
 
       // NOHEAD_API_KEY's own project (or not logged in, which context.api
       // reports).
       const me = await unwrap(context.api.me.get())
       if (!me.api_key) {
-        throw new CliError(ExitCode.Usage, {
-          type: "invalid_request",
-          message:
-            "Pass --project (or set NOHEAD_PROJECT) when not using a project API key",
-        })
+        throw usageError(
+          "Pass --project (or set NOHEAD_PROJECT) when not using a project API key"
+        )
       }
       return me.api_key.project_id
     })())

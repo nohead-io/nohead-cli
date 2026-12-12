@@ -12,6 +12,26 @@ release's section is its GitHub release's notes.
 - When the sign-in of `nohead login` was revoked in Nohead, a command says
   to run `nohead login` again, as it does once the sign-in expires, rather
   than only that its token was refused.
+- **Breaking:** with `--json`, stderr carries only the error, as one JSON
+  document: progress and summary lines (`Exported 2 posts records`,
+  `Uploaded …`, `Skipped drafts: …`, a migration's status) are left out.
+  The two lines a command can't go on without stay: the browser sign-in's
+  instructions and the wait for an API key on stdin.
+- **Breaking:** an option or argument that takes a number names the option
+  and the value in its error, then shows the command's help, like every
+  other usage error. `--limit ten` now says
+  `option '--limit <n>' argument 'ten' is invalid. It must be a positive integer.`
+  rather than `--limit must be a positive integer`. The exit code is still
+  2, and `--json` still prints the error envelope.
+- `--expand` reads its comma-separated list as the other list options do
+  (`--events`, `--options`, `--kind`): spaces around an item and empty items
+  are dropped, so `--expand "author, tags"` works.
+- `assets upload` and `import` give up on a stalled API call after the usual
+  60 seconds. Only the file's transfer gets longer for a large file; before,
+  the calls around it did too.
+- `schema push` and `import` say `1 record` or `2 records` where they said
+  `record(s)`, and a failed line of `records import` lists its details as
+  `import` does (`; title: is required`).
 
 ## 0.13.1
 

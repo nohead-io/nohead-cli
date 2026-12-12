@@ -680,6 +680,33 @@ describe("records", () => {
     expect(t.out()).toMatch(/title:\s+Hello/)
   })
 
+  it("reads a comma-separated list as its items, whatever the spacing", async () => {
+    const t = testRuntime({
+      routes: {
+        [`GET /v1/records/${REC_A}`]: () =>
+          contractResponse("records_get", record(REC_A, { title: "Hello" })),
+        [`GET /v1/records/${REC_A}/schedule`]: () =>
+          contractResponse(
+            "records_get_schedule",
+            {
+              error: {
+                type: "authorization_error",
+                message: "Published-only API keys cannot read schedules",
+                request_id: "req_1",
+              },
+            },
+            { status: 403 }
+          ),
+      },
+    })
+
+    await t.ok(["records", "get", REC_A, "--expand", "author, tags,"])
+    const sent = t.requests.find((r) => r.url.includes("expand"))!
+    expect(new URL(sent.url).searchParams.getAll("expand")).toEqual([
+      "author,tags",
+    ])
+  })
+
   it("schedules a record that has no schedule yet", async () => {
     const t = testRuntime({
       routes: {
@@ -1606,7 +1633,7 @@ describe("schema pull, diff and push refusals", () => {
       ExitCode.ApiError
     )
     expect(t.err()).toContain(
-      "posts.summary: 1 record(s) do not meet the new settings"
+      "posts.summary: 1 record would not meet the new settings"
     )
     // Only the dry run was sent.
     const writes = t.requests.filter((r) => r.method !== "GET")

@@ -9,7 +9,7 @@ import {
   type FieldType,
 } from "../field-types.ts"
 import { unwrap, unwrapFind } from "../errors.ts"
-import { isObject, number, toFieldKey, usageError } from "../input.ts"
+import { isObject, list, number, toFieldKey, usageError } from "../input.ts"
 import { searchOf } from "../schema/format.ts"
 import { printResult, table } from "../output.ts"
 import { pageQuery, printList, withPaging, type PageOptions } from "../pages.ts"
@@ -49,12 +49,6 @@ export interface ConfigOptions {
   format?: string | false
   unique?: boolean
 }
-
-const list = (value: string) =>
-  value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean)
 
 /**
  * Type-specific configuration from flags for `field` (its key, and its

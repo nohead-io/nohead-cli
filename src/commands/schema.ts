@@ -435,7 +435,7 @@ export async function applyPlan(
     if (preview.records.invalid > 0)
       throw new CliError(ExitCode.ApiError, {
         type: "validation_error",
-        message: `${change.slug}.${change.key}: ${preview.records.invalid} record(s) do not meet the new settings (missing or no longer valid values), so nothing was changed; fix them, or migrate the field with a backfill (nohead fields migrate --help)`,
+        message: `${change.slug}.${change.key}: ${count(preview.records.invalid, "record")} would not meet the new settings (missing or no longer valid values), so nothing was changed; fix them, or migrate the field with a backfill (nohead fields migrate --help)`,
       })
   }
 
@@ -456,7 +456,7 @@ export async function applyPlan(
     if (preview.records.invalid > 0 && !options.clearInvalid) {
       throw new CliError(ExitCode.ApiError, {
         type: "validation_error",
-        message: `${change.slug}.${change.key}: ${preview.records.invalid} record(s) have values that cannot be converted, so nothing was changed; fix them or push with --clear-invalid`,
+        message: `${change.slug}.${change.key}: ${count(preview.records.invalid, "record")} with values that cannot be converted, so nothing was changed; fix them or push with --clear-invalid`,
       })
     }
   }
@@ -799,18 +799,14 @@ export function registerSchema(
 
         const migrations = todo.filter((c) => c.kind === "migrate_field")
         if (migrations.length > 0 && !options.allowMigrations) {
-          throw new CliError(ExitCode.Usage, {
-            type: "invalid_request",
-            message:
-              "The file changes field types or multiple, which rewrites record values; review them with `nohead fields migrate --dry-run`, then push with --allow-migrations",
-          })
+          throw usageError(
+            "The file changes field types or multiple, which rewrites record values; review them with `nohead fields migrate --dry-run`, then push with --allow-migrations"
+          )
         }
         if (!options.yes)
-          throw new CliError(ExitCode.Usage, {
-            type: "invalid_request",
-            message:
-              "Nothing was changed; run again with --yes to apply this plan",
-          })
+          throw usageError(
+            "Nothing was changed; run again with --yes to apply this plan"
+          )
 
         const { applied } = await applyPlan(ctx, remote, todo, options)
 

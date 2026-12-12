@@ -82,12 +82,10 @@ export function record(
 
 export const DRF_A = "drf_01J9ZQ3F8X5W2K7M4N6P0R1S2A"
 
-// `editor_url` is in the contract the stubs are checked against, ahead of
-// @nohead/sdk's NoheadDraft type: drop the intersection once the SDK has it.
 export function draft(
   data: NoheadDraft["data"],
   overrides: Partial<NoheadDraft> = {}
-): NoheadDraft & { editor_url: string } {
+): NoheadDraft {
   return {
     id: DRF_A,
     object: "draft",
