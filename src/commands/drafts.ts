@@ -128,11 +128,10 @@ export function registerDrafts(
       const draft = await unwrap(
         ctx.api.drafts.create(
           record,
+          // What is undefined isn't sent.
           {
-            ...(Object.keys(data).length > 0 && { data }),
-            ...(options.fromRevision !== undefined && {
-              from_revision: options.fromRevision,
-            }),
+            data: Object.keys(data).length > 0 ? data : undefined,
+            from_revision: options.fromRevision,
           },
           ctx.writeOptions()
         )

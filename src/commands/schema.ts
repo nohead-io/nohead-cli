@@ -552,14 +552,11 @@ export async function applyPlan(
         await unwrap(
           ctx.api.collections.update(
             change.id,
+            // Only what changed: what is undefined isn't sent.
             {
-              ...(change.name !== undefined ? { name: change.name } : {}),
-              ...(change.description !== undefined
-                ? { description: change.description }
-                : {}),
-              ...(change.public_search !== undefined
-                ? { public_search: change.public_search }
-                : {}),
+              name: change.name,
+              description: change.description,
+              public_search: change.public_search,
             },
             writes
           )
