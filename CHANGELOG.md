@@ -7,7 +7,7 @@ scripts (output, exit codes, flags) is a major one. Before 1.0, a minor release
 may also break scripts, and its notes mark each such change **Breaking**. Each
 release's section is its GitHub release's notes.
 
-## Unreleased
+## 0.14.0
 
 - When the sign-in of `nohead login` was revoked in Nohead, a command says
   to run `nohead login` again, as it does once the sign-in expires, rather
@@ -16,7 +16,7 @@ release's section is its GitHub release's notes.
   document: progress and summary lines (`Exported 2 posts records`,
   `Uploaded …`, a migration's status) are left out. That includes the plan
   `schema push` prints before it asks for `--yes`: its refusal points to
-  `schema diff --json`, which has it on stdout. What stays: the browser
+  `schema diff --json` for the same file, which has it on stdout. What stays: the browser
   sign-in's instructions and the wait for an API key on stdin.
 - `export` records what its key couldn't read in the manifest: `skipped`
   has the reason for drafts or assets left out, for scripts that check an
