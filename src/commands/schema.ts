@@ -28,12 +28,16 @@ import { configurationChange } from "../field-types.ts"
 
 const DEFAULT_FILE = "nohead.schema.yaml"
 
-/** The diff command for a file, quoted for a shell where it needs to be. */
+/**
+ * The diff command for a file, quoted for a shell where it needs to be. A
+ * leading - would read as an option and a leading = as zsh's command lookup.
+ */
 function diffCommand(file: string) {
   if (file === DEFAULT_FILE) return "nohead schema diff --json"
-  const quoted = /^[\w@%+=:,./-]+$/.test(file)
-    ? file
-    : `'${file.replaceAll("'", `'\\''`)}'`
+  const path = /^[-=]/.test(file) ? `./${file}` : file
+  const quoted = /^[\w@%+=:,./-]+$/.test(path)
+    ? path
+    : `'${path.replaceAll("'", `'\\''`)}'`
   return `nohead schema diff ${quoted} --json`
 }
 

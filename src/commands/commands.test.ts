@@ -1547,27 +1547,26 @@ describe("schema pull, diff and push refusals", () => {
     expect(new Set(methods(t))).toEqual(new Set(["GET"]))
   })
 
-  it("points --json to the plan, which it leaves out, when push has no --yes", async () => {
-    const t = project(ADDS_BODY)
+  // The diff names the file push was given, ready for a shell.
+  it.each([
+    [FILE, [], "nohead schema diff --json"],
+    [
+      "it's mine.yaml",
+      ["it's mine.yaml"],
+      "nohead schema diff 'it'\\''s mine.yaml' --json",
+    ],
+    ["-x.yaml", ["--", "-x.yaml"], "nohead schema diff ./-x.yaml --json"],
+  ])(
+    "points --json to the plan, which it leaves out, when push of %s has no --yes",
+    async (name, args, diff) => {
+      const t = project({ [name]: ADDS_BODY[FILE] })
 
-    expect(await run(["--json", "schema", "push"], t.runtime)).toBe(
-      ExitCode.Usage
-    )
-    expect(JSON.parse(t.err()).error.message).toContain(
-      "`nohead schema diff --json`"
-    )
-  })
-
-  it("names the file push was given in the diff it points --json to", async () => {
-    const t = project({ "it's mine.yaml": ADDS_BODY[FILE] })
-
-    expect(
-      await run(["--json", "schema", "push", "it's mine.yaml"], t.runtime)
-    ).toBe(ExitCode.Usage)
-    expect(JSON.parse(t.err()).error.message).toContain(
-      "`nohead schema diff 'it'\\''s mine.yaml' --json`"
-    )
-  })
+      expect(await run(["--json", "schema", "push", ...args], t.runtime)).toBe(
+        ExitCode.Usage
+      )
+      expect(JSON.parse(t.err()).error.message).toContain(`\`${diff}\``)
+    }
+  )
 
   it("refuses a push that migrates a field without --allow-migrations, before any dry run", async () => {
     const t = project(RETYPES_SUMMARY)
