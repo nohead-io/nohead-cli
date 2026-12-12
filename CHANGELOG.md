@@ -15,8 +15,10 @@ release's section is its GitHub release's notes.
 - **Breaking:** with `--json`, stderr carries only the error, as one JSON
   document: progress and summary lines (`Exported 2 posts records`,
   `Uploaded …`, `Skipped drafts: …`, a migration's status) are left out.
-  The two lines a command can't go on without stay: the browser sign-in's
-  instructions and the wait for an API key on stdin.
+  That includes the plan `schema push` prints before it asks for `--yes`:
+  `schema diff --json` has it, on stdout. The two lines a command can't go
+  on without stay: the browser sign-in's instructions and the wait for an
+  API key on stdin.
 - **Breaking:** an option or argument that takes a number names the option
   and the value in its error, then shows the command's help, like every
   other usage error. `--limit ten` now says
