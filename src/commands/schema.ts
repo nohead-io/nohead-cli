@@ -456,7 +456,7 @@ export async function applyPlan(
     if (preview.records.invalid > 0 && !options.clearInvalid) {
       throw new CliError(ExitCode.ApiError, {
         type: "validation_error",
-        message: `${change.slug}.${change.key}: ${count(preview.records.invalid, "record")} with values that cannot be converted, so nothing was changed; fix them or push with --clear-invalid`,
+        message: `${change.slug}.${change.key}: values in ${count(preview.records.invalid, "record")} cannot be converted, so nothing was changed; fix them or push with --clear-invalid`,
       })
     }
   }
