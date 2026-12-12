@@ -1,6 +1,6 @@
 import { basename } from "node:path"
 
-import { Option, type Command } from "commander"
+import { InvalidArgumentError, Option, type Command } from "commander"
 
 import type { Asset, AssetKind } from "@nohead/sdk"
 import { imageUrl } from "@nohead/sdk/images"
@@ -374,14 +374,12 @@ const ASSET_KINDS: AssetKind[] = [
  */
 function kinds(value: string): AssetKind[] {
   const names = list(value)
-  if (names.length === 0)
-    throw usageError(`--kind takes ${ASSET_KINDS.join(", ")}`)
-  return names.map((name) => {
-    const kind = ASSET_KINDS.find((k) => k === name)
-    if (!kind)
-      throw usageError(`--kind takes ${ASSET_KINDS.join(", ")}, not "${name}"`)
-    return kind
-  })
+  const unknown = names.find((name) => !ASSET_KINDS.some((k) => k === name))
+  if (names.length === 0 || unknown !== undefined)
+    throw new InvalidArgumentError(
+      `${unknown === undefined ? "It needs a kind" : `"${unknown}" isn't a kind`}: use ${ASSET_KINDS.join(", ")}.`
+    )
+  return names as AssetKind[]
 }
 
 /**

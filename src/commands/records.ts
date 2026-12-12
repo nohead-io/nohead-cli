@@ -619,7 +619,7 @@ export function registerRecords(
       const query = {
         ...pageQuery(options),
         filter: {
-          operation: options.operation,
+          operation: options.operation || undefined,
           actor_id: options.actor || undefined,
           created_at: {
             gte: options.since || undefined,

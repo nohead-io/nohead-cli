@@ -4293,11 +4293,7 @@ describe("export", () => {
         [`GET /v1/collections/${COLLECTION_ID}/records`]: () =>
           contractResponse("records_list", page([record(REC_A, {})])),
         [`GET /v1/collections/${COLLECTION_ID}/drafts`]: () =>
-          refused(
-            "drafts_list",
-            "Published-only API keys cannot read drafts",
-            403
-          ),
+          contractResponse("drafts_list", page([])),
         [`GET /v1/projects/${PROJECT_ID}/assets`]: () =>
           refused(
             "assets_list",
@@ -4316,6 +4312,41 @@ describe("export", () => {
     expect(JSON.parse(t.err())).toMatchObject({
       error: { message: "The API key is missing the assets:read scope" },
     })
+  })
+
+  it("with --json, still warns of what an export left out", async () => {
+    const refused = (operation: string, message: string) =>
+      contractResponse(
+        operation,
+        {
+          error: { type: "authorization_error", message, request_id: "req_1" },
+        },
+        { status: 403 }
+      )
+    const t = testRuntime({
+      routes: {
+        "GET /v1/me": me,
+        [`GET /v1/projects/${PROJECT_ID}/collections`]: () =>
+          contractResponse("collections_list", page([collection()])),
+        [`GET /v1/collections/${COLLECTION_ID}/records`]: () =>
+          contractResponse("records_list", page([record(REC_A, {})])),
+        [`GET /v1/collections/${COLLECTION_ID}/drafts`]: () =>
+          refused("drafts_list", "Published-only API keys cannot read drafts"),
+        [`GET /v1/projects/${PROJECT_ID}/assets`]: () =>
+          refused(
+            "assets_list",
+            "The API key is missing the assets:read scope"
+          ),
+      },
+    })
+
+    expect(await run(["--json", "export", "--output", "out"], t.runtime)).toBe(
+      ExitCode.Success
+    )
+    expect(t.err().trim().split("\n")).toEqual([
+      "Skipped drafts: Published-only API keys cannot read drafts",
+      "Skipped assets: The API key is missing the assets:read scope",
+    ])
   })
 
   // Paths come from the API's slugs and IDs: a hostile or compromised API
@@ -5478,7 +5509,9 @@ describe("usage errors, refused before calling the API", () => {
   // Commander names the option or argument and quotes the value, in its own
   // order; the rule is ours.
   const positive = (...named: string[]) =>
-    new RegExp(`${named.join(".*")}.*It must be a positive integer\\.$`)
+    new RegExp(
+      `${named.join(".*")}.*It must be a whole number of 1 or more\\.$`
+    )
   // `help`: commander's own refusal, printed with the command's help.
   const cases: { argv: string[]; message: string | RegExp; help?: true }[] = [
     {
@@ -5487,11 +5520,13 @@ describe("usage errors, refused before calling the API", () => {
     },
     {
       argv: ["fields", "add", "posts", "size", "--type", "float"],
-      message: /^Unknown field type "float"\. Use one of: text, /,
+      message: /--type.*'float'.*It must be one of: text, /,
+      help: true,
     },
     {
       argv: ["fields", "migrate", "posts", "size", "--type", "float"],
-      message: /^Unknown field type "float"\. Use one of: text, /,
+      message: /--type.*'float'.*It must be one of: text, /,
+      help: true,
     },
     {
       argv: [
@@ -5747,8 +5782,10 @@ describe("usage errors, refused before calling the API", () => {
         "--alt describes one file: upload the files one at a time to give each its own",
     },
     {
-      argv: ["assets", "list", "--kind", "photo"],
-      message: '--kind takes image, video, audio, document, other, not "photo"',
+      argv: ["assets", "list", "--kind", "image,photo"],
+      message:
+        /--kind.*'image,photo'.*"photo" isn't a kind: use image, video, audio, document, other\.$/,
+      help: true,
     },
     {
       argv: ["assets", "url", ASSET, "--fit", "crop"],

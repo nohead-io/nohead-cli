@@ -148,9 +148,7 @@ export function integer({ max }: { max?: number } = {}) {
     const parsed = Number(value)
     if (!Number.isInteger(parsed) || parsed < 1 || (max && parsed > max))
       throw new InvalidArgumentError(
-        max
-          ? `It must be a whole number from 1 to ${max}.`
-          : "It must be a positive integer."
+        `It must be a whole number ${max ? `from 1 to ${max}` : "of 1 or more"}.`
       )
     return parsed
   }

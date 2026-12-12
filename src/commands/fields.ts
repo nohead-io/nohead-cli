@@ -1,4 +1,4 @@
-import { Option, type Command } from "commander"
+import { InvalidArgumentError, Option, type Command } from "commander"
 
 import type { Collection, Field, FieldCreate, FieldUpdate } from "@nohead/sdk"
 import type { CommandContext } from "../context.ts"
@@ -19,8 +19,8 @@ import { apiOptions, fieldIdsOf } from "./schema.ts"
 export function fieldType(value: string): FieldType {
   const type = value.replace(/-/g, "_")
   if (!isFieldType(type)) {
-    throw usageError(
-      `Unknown field type ${JSON.stringify(value)}. Use one of: ${FIELD_TYPES.join(", ")}`
+    throw new InvalidArgumentError(
+      `It must be one of: ${FIELD_TYPES.join(", ")}.`
     )
   }
   return type

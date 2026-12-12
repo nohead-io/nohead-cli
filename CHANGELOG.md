@@ -14,15 +14,16 @@ release's section is its GitHub release's notes.
   than only that its token was refused.
 - **Breaking:** with `--json`, stderr carries only the error, as one JSON
   document: progress and summary lines (`Exported 2 posts records`,
-  `Uploaded …`, `Skipped drafts: …`, a migration's status) are left out.
-  That includes the plan `schema push` prints before it asks for `--yes`:
-  its refusal points to `schema diff --json`, which has it on stdout. The two lines a command can't go
-  on without stay: the browser sign-in's instructions and the wait for an
-  API key on stdin.
-- **Breaking:** an option or argument that takes a number names the option
-  and the value in its error, then shows the command's help, like every
-  other usage error. `--limit ten` now says
-  `option '--limit <n>' argument 'ten' is invalid. It must be a positive integer.`
+  `Uploaded …`, a migration's status) are left out. That includes the plan
+  `schema push` prints before it asks for `--yes`: its refusal points to
+  `schema diff --json`, which has it on stdout. What stays: the browser
+  sign-in's instructions, the wait for an API key on stdin, and `export`'s
+  `Skipped drafts: …` and `Skipped assets: …`, without which an incomplete
+  export would look whole.
+- **Breaking:** an option that takes a number, an asset kind or a field type
+  names the option and the value in its error, then shows the command's
+  help, like commander's own refusals. `--limit ten` now says
+  `option '--limit <n>' argument 'ten' is invalid. It must be a whole number of 1 or more.`
   rather than `--limit must be a positive integer`. The exit code is still
   2, and `--json` still prints the error envelope.
 - `--expand` reads its comma-separated list as the other list options do

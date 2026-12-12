@@ -277,7 +277,10 @@ export function registerPortability(
             } catch (error) {
               if (!isForbidden(error)) throw error
               draftsReadable = false
-              printNotice(ctx, `Skipped drafts: ${error.body.message}`)
+              // Not progress: without it, an export missing its drafts looks whole.
+              printNotice(ctx, `Skipped drafts: ${error.body.message}`, {
+                evenWithJson: true,
+              })
             }
           }
           if (drafts)
@@ -302,7 +305,10 @@ export function registerPortability(
           assets = await allAssets(ctx)
         } catch (error) {
           if (!isForbidden(error) || options.includeFiles) throw error
-          printNotice(ctx, `Skipped assets: ${error.body.message}`)
+          // Not progress: without it, an export missing its assets looks whole.
+          printNotice(ctx, `Skipped assets: ${error.body.message}`, {
+            evenWithJson: true,
+          })
         }
         await ctx.runtime.writeFile(
           join(options.output, "assets.jsonl"),
