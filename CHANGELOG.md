@@ -7,6 +7,13 @@ scripts (output, exit codes, flags) is a major one. Before 1.0, a minor release
 may also break scripts, and its notes mark each such change **Breaking**. Each
 release's section is its GitHub release's notes.
 
+## Unreleased
+
+- With the sign-in of `nohead login`, `records import` and `import` can put
+  the same file into another of your projects within 24 hours. Both reused
+  the first project's idempotency keys, so the second import was refused, or
+  reported the first project's records as created.
+
 ## 0.14.0
 
 - When the sign-in of `nohead login` was revoked in Nohead, a command says

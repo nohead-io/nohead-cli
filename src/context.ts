@@ -156,6 +156,13 @@ export interface CommandContext {
    * only saved key's, or NOHEAD_API_KEY's own.
    */
   projectId: () => Promise<string>
+  /**
+   * The project a browser sign-in's requests name, or undefined: with an API
+   * key, which has only its own, and when none is chosen. A key derived for
+   * Idempotency-Key needs it, as the sign-in's keys are shared by every
+   * project it reaches.
+   */
+  projectInUse: () => Promise<string | undefined>
   /** Where the project comes from (chooseProject), for `whoami`. */
   projectChoice: () => ProjectChoice | undefined
   /**
@@ -485,6 +492,17 @@ export function createContext(
     baseUrl,
     credentials,
     projectId,
+    projectInUse: async () => {
+      if (!connection) return undefined
+      try {
+        return await projectId()
+      } catch (error) {
+        // Several, and none chosen. An outage is the command's to report.
+        if (error instanceof CliError && error.exitCode === ExitCode.Usage)
+          return undefined
+        throw error
+      }
+    },
     projectChoice,
     savedProjectChoice: () => choose(false),
     config,

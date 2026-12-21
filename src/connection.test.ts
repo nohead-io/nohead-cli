@@ -8,6 +8,7 @@ import {
   collection,
   COLLECTION_ID,
   PROJECT_ID,
+  record,
 } from "./test/fixtures.ts"
 import { testRuntime, withoutWaiting, type Handler } from "./test/runtime.ts"
 
@@ -160,6 +161,49 @@ describe("a connection", () => {
     await t.ok(["records", "list", COLLECTION_ID])
 
     expect(t.requests.at(-1)?.headers.get("Nohead-Project")).toBeNull()
+  })
+
+  // The connection's idempotency keys are shared by its projects: the same
+  // ones for the same file would answer with the first project's records.
+  it.each([
+    ["records import", ["records", "import", "posts", "in.jsonl"]],
+    ["import", ["import", "out"]],
+  ])("derives other keys for each project on %s", async (_, command) => {
+    const exported = record("rec_01J9ZQ3F8X5W2K7M4N6P0R1S2A", { title: "A" })
+    const create: Handler = () =>
+      contractResponse("records_create", exported, { status: 201 })
+    const keys = async (id: string) => {
+      const t = signedIn(
+        {
+          [`GET /v1/projects/${id}/collections`]: listCollections,
+          "POST /v1/collections/posts/records": create,
+          [`POST /v1/collections/${COLLECTION_ID}/records`]: create,
+        },
+        {
+          files: {
+            "in.jsonl": JSON.stringify({ title: "A" }),
+            "out/manifest.json": JSON.stringify({
+              format: "nohead-export",
+              version: 1,
+              project_id: "prj_01J9ZQ3F8X5W2K7M4N6P0R1OLD",
+              collections: [{ slug: "posts", records: 1 }],
+            }),
+            "out/schema.yaml":
+              "collections:\n  posts:\n    name: Posts\n    fields:\n      title:\n        name: title\n        type: text\n        required: true\n",
+            "out/records/posts.jsonl": JSON.stringify(exported),
+          },
+        }
+      )
+      await t.ok(["--project", id, ...command])
+      return t.requests
+        .filter((request) => request.method === "POST")
+        .map((request) => request.headers.get("Idempotency-Key"))
+    }
+
+    const first = await keys(PROJECT_ID)
+    expect(first).toEqual([expect.stringMatching(/^import-/)])
+    expect(await keys(PROJECT_ID)).toEqual(first)
+    expect(await keys("prj_01J9ZQ3F8X5W2K7M4N6P0R1S2V")).not.toEqual(first)
   })
 
   it("refreshes its token a minute before it expires, once, and saves the new one", async () => {

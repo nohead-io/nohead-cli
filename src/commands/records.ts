@@ -784,9 +784,14 @@ export function registerRecords(
         const lines = source.split("\n").map((l) => l.trim())
         // Every line gets its own Idempotency-Key derived from the file, so
         // re-running an interrupted import within 24 hours skips what was done.
+        // From the project too, where one sign-in reaches several: the same
+        // file goes into each.
+        const project = await ctx.projectInUse()
         const base =
           ctx.options.idempotencyKey ??
-          `import-${createHash("sha256").update(`${collection}\n${source}`).digest("hex")}`
+          `import-${createHash("sha256")
+            .update([project, collection, source].filter(Boolean).join("\n"))
+            .digest("hex")}`
         const created: string[] = []
         const failed: { line: number; error: ErrorBody }[] = []
 

@@ -166,11 +166,12 @@ async function importAssets(
   const ids = new Map<string, string>()
   if (assets.length === 0) return ids
 
+  const project = await ctx.projectId()
   for (const asset of assets) {
     const bytes = await ctx.runtime.readBinaryFile(
       join(dir, "assets", asset.id)
     )
-    const key = `import-${manifest.project_id}-${asset.id}`
+    const key = `import-${manifest.project_id}-${project}-${asset.id}`
     // With its alt text in the same call (exports from before assets had
     // alt text have none).
     const copy = await uploadAsset(
@@ -730,8 +731,8 @@ export function publishesOnCreate(
  * Drafts come last, on the created records: each starts from the fields it
  * changes, so its `base_revision` is the imported record's, and a merge still
  * to come is scheduled again. Every request carries an Idempotency-Key
- * derived from what was exported, so re-running an interrupted import within
- * 24 hours skips what was done.
+ * derived from what was exported and the project, so re-running an
+ * interrupted import within 24 hours skips what was done.
  */
 async function importContent(
   ctx: CommandContext,
@@ -741,8 +742,10 @@ async function importContent(
   collectionIds: Map<string, string>,
   assetIds: Map<string, string>
 ) {
+  // Into which project too: one sign-in can import an export into several.
+  const project = await ctx.projectId()
   const key = (item: string, step: string) =>
-    `import-${manifest.project_id}-${item}-${step}`
+    `import-${manifest.project_id}-${project}-${item}-${step}`
   const writes = (item: string, step: string) =>
     ctx.writeOptions(key(item, step))
   const created = new Map<string, string>()
