@@ -786,7 +786,7 @@ export function registerRecords(
         // re-running an interrupted import within 24 hours skips what was done.
         // From the project too, where one sign-in reaches several: the same
         // file goes into each.
-        const project = await ctx.projectInUse()
+        const project = await ctx.projectOfSlug(collection)
         const base =
           ctx.options.idempotencyKey ??
           `import-${createHash("sha256")

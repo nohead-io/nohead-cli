@@ -25,12 +25,14 @@ export const DEFAULT_API_URL = "https://api.nohead.io"
 
 export const origin = (url: string) => URL.parse(url)?.origin ?? url
 
-/**
- * A request that names a collection by its slug: lowercase only, where an
- * ID (`col_01J9…`) has capitals.
- */
-const bySlug = (url: string) =>
-  /^\/v1\/collections\/[a-z][a-z0-9_-]*(?:\/|$)/.test(new URL(url).pathname)
+/** A collection's slug: lowercase only, where an ID (`col_01J9…`) has capitals. */
+const isSlug = (collection: string) => /^[a-z][a-z0-9_-]*$/.test(collection)
+
+/** A request that names a collection by its slug. */
+const bySlug = (url: string) => {
+  const [, , resource, collection] = new URL(url).pathname.split("/")
+  return resource === "collections" && isSlug(collection ?? "")
+}
 
 /** An API URL without its trailing slashes, to append paths to. */
 export function apiBase(url: string): string {
@@ -157,12 +159,12 @@ export interface CommandContext {
    */
   projectId: () => Promise<string>
   /**
-   * The project a browser sign-in's requests name, or undefined: with an API
-   * key, which has only its own, and when none is chosen. A key derived for
-   * Idempotency-Key needs it, as the sign-in's keys are shared by every
-   * project it reaches.
+   * The project a browser sign-in finds a collection in, for a key derived
+   * for Idempotency-Key: the sign-in's keys are shared by every project it
+   * reaches. Undefined for an ID, which names its own, and with an API key,
+   * which has one.
    */
-  projectInUse: () => Promise<string | undefined>
+  projectOfSlug: (collection: string) => Promise<string | undefined>
   /** Where the project comes from (chooseProject), for `whoami`. */
   projectChoice: () => ProjectChoice | undefined
   /**
@@ -492,17 +494,8 @@ export function createContext(
     baseUrl,
     credentials,
     projectId,
-    projectInUse: async () => {
-      if (!connection) return undefined
-      try {
-        return await projectId()
-      } catch (error) {
-        // Several, and none chosen. An outage is the command's to report.
-        if (error instanceof CliError && error.exitCode === ExitCode.Usage)
-          return undefined
-        throw error
-      }
-    },
+    projectOfSlug: async (collection) =>
+      connection && isSlug(collection) ? projectId() : undefined,
     projectChoice,
     savedProjectChoice: () => choose(false),
     config,

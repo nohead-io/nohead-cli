@@ -206,6 +206,30 @@ describe("a connection", () => {
     expect(await keys("prj_01J9ZQ3F8X5W2K7M4N6P0R1S2V")).not.toEqual(first)
   })
 
+  // So a rerun that names the project skips what the first run did.
+  it("derives the same keys for a collection's ID, whatever project is named", async () => {
+    const keys = async (...options: string[]) => {
+      const t = signedIn(
+        {
+          "GET /v1/projects": severalProjects,
+          [`POST /v1/collections/${COLLECTION_ID}/records`]: () =>
+            contractResponse(
+              "records_create",
+              record("rec_01J9ZQ3F8X5W2K7M4N6P0R1S2A", { title: "A" }),
+              { status: 201 }
+            ),
+        },
+        { files: { "in.jsonl": JSON.stringify({ title: "A" }) } }
+      )
+      await t.ok([...options, "records", "import", COLLECTION_ID, "in.jsonl"])
+      return t.requests.at(-1)?.headers.get("Idempotency-Key")
+    }
+
+    const unnamed = await keys()
+    expect(unnamed).toMatch(/^import-/)
+    expect(await keys("--project", PROJECT_ID)).toBe(unnamed)
+  })
+
   it("refreshes its token a minute before it expires, once, and saves the new one", async () => {
     const t = signedIn(
       {
