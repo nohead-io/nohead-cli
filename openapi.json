@@ -1546,7 +1546,7 @@
       "post": {
         "operationId": "drafts_merge",
         "summary": "Merge a draft",
-        "description": "Applies the draft to its record now (`records:write`), as one `merge`\nrevision that names the draft and its authors, then removes the\ndraft; returns the record. Content only: the record stays live or\nunpublished as it was, and `published_at` keeps its date. Fields the\nrecord changed since the draft started (`base_revision`) keep their\nvalues, unless the draft changes them too. The result is validated\nas a record update is, and unique values are checked again (`422`).\n`If-Match` is the draft's revision; the response's `ETag` is the\nrecord's. Webhooks get `record.updated` with the `draft_id`.\n",
+        "description": "Applies the draft to its record now (`records:write`), as one `merge`\nrevision that names the draft and its authors, then removes the\ndraft; returns the record. Content only: the record stays live or\nunpublished as it was, and `published_at` keeps its date. Fields the\nrecord changed since the draft started (`base_revision`) keep their\nvalues, unless the draft changes them too. The result is validated\nas a record update is, and unique values are checked again (`422`).\n`If-Match` is the draft's revision; the response's `ETag` is the\nrecord's. Webhooks get `record.updated` with the `draft_id`. A draft\nwhose values the record already has writes no revision and ends as a\ndiscarded one instead (`draft.discarded`).\n",
         "tags": [
           "drafts"
         ],
