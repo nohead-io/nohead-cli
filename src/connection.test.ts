@@ -114,20 +114,6 @@ describe("a connection", () => {
     ])
   })
 
-  it("asks which project when it reaches several", async () => {
-    const t = signedIn({
-      "GET /v1/projects": () =>
-        contractResponse(
-          "projects_list",
-          page([project(PROJECT_ID), project("prj_01J9ZQ3F8X5W2K7M4N6P0R1S2V")])
-        ),
-    })
-
-    expect(await run(["collections", "list"], t.runtime)).toBe(ExitCode.Usage)
-
-    expect(t.err()).toContain("You can reach several projects")
-  })
-
   // A slug resolves only in a named project; an ID anywhere.
   const severalProjects = () =>
     contractResponse(
@@ -135,21 +121,20 @@ describe("a connection", () => {
       page([project(PROJECT_ID), project("prj_01J9ZQ3F8X5W2K7M4N6P0R1S2V")])
     )
 
-  it.each(["posts", "col_archive"])(
-    "asks which project before naming a collection by slug (%s), when it reaches several",
-    async (slug) => {
-      const t = signedIn({ "GET /v1/projects": severalProjects })
+  it.each([
+    [["collections", "list"]],
+    [["records", "list", "posts"]],
+    [["records", "list", "col_archive"]],
+  ])("asks which project for %j, when it reaches several", async (command) => {
+    const t = signedIn({ "GET /v1/projects": severalProjects })
 
-      expect(await run(["records", "list", slug], t.runtime)).not.toBe(
-        ExitCode.Success
-      )
+    expect(await run(command, t.runtime)).toBe(ExitCode.Usage)
 
-      expect(t.err()).toContain("You can reach several projects")
-      expect(
-        t.requests.map((request) => new URL(request.url).pathname)
-      ).toEqual(["/v1/projects"])
-    }
-  )
+    expect(t.err()).toContain("You can reach several projects")
+    expect(t.requests.map((request) => new URL(request.url).pathname)).toEqual([
+      "/v1/projects",
+    ])
+  })
 
   it("names a collection by ID without a project, when it reaches several", async () => {
     const t = signedIn({

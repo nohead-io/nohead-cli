@@ -11,7 +11,7 @@ import {
   type SavedKey,
 } from "./config.ts"
 import { refreshConnection, type SavedConnection } from "./oauth-login.ts"
-import { authError, CliError, ExitCode, unwrap } from "./errors.ts"
+import { authError, CliError, ExitCode, refusal, unwrap } from "./errors.ts"
 import {
   chooseProject,
   savedKeyFor,
@@ -351,14 +351,13 @@ export function createContext(
       const answer = (error: unknown) => {
         if (!(error instanceof CliError) || error.exitCode === ExitCode.Network)
           throw error
-        const { type, message } = error.body
         const status =
-          type === "authentication_error"
+          error.body.type === "authentication_error"
             ? 401
             : error.exitCode === ExitCode.Usage
               ? 400
               : 503
-        return Response.json({ error: { type, message } }, { status })
+        return refusal(error, status)
       }
       let token: string
       try {
