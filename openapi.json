@@ -5211,7 +5211,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": false,
-        "description": "A unique value (1-255 printable ASCII characters) that makes retrying\nthis request safe. The first response (below 500) is stored for 24\nhours per user or API key; retries with the same key and the same\nrequest get it again with an `Idempotent-Replayed: true` header. The\nsame key with a different request is refused with `400`; a retry while\nthe first request is still running gets `409` with detail code\n`in_progress`: wait a moment and retry with the same key.\n",
+        "description": "A unique value (1-255 printable ASCII characters) that makes retrying\nthis request safe. The first response (below 500, and not a `429`) is\nstored for 24 hours per user, API key or connection; retries with the\nsame key and the same request get it again with an\n`Idempotent-Replayed: true` header. The same key with a different\nrequest, or in another project (`Nohead-Project`), is refused with\n`400`; a retry while the first request is still running gets `409`\nwith detail code `in_progress`: wait a moment and retry with the same\nkey.\n",
         "schema": {
           "type": "string",
           "minLength": 1,
@@ -10707,7 +10707,7 @@
         }
       },
       "RateLimited": {
-        "description": "Too many requests for this API key or user (or, with failing\ncredentials, this IP address). A published-only key is counted per\nclient IP. Wait `Retry-After` seconds; retries with the same `Idempotency-Key`\nare safe. On the Free plan, an organization's API keys are also\nrefused once its API requests reach the month's limit, with a\n`plan_limit` detail (`field` `api_requests`, `usage` and `limit`),\nuntil the next month (UTC) or an upgrade.\n",
+        "description": "Too many requests for this API key, connection or user (or, with\nfailing credentials, this IP address). A published-only key is counted\nper client IP. Wait `Retry-After` seconds; retries with the same\n`Idempotency-Key` are safe. On the Free plan, an organization's API\nkeys and connections are also refused once its API requests reach the\nmonth's limit, with a `plan_limit` detail (`field` `api_requests`,\n`usage` and `limit`), until the next month (UTC) or an upgrade.\n",
         "headers": {
           "X-Request-Id": {
             "$ref": "#/components/headers/RequestId"
