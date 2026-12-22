@@ -75,9 +75,23 @@ export async function unwrapFind<T>(
   return undefined
 }
 
+// The CLI's own refusals sent as answers, by the headers the SDK's APIError
+// keeps: the body can't tell them from the API's, which has the same types.
+const refusals = new WeakMap<Headers, CliError>()
+
+/** A CLI error as the API's answer to a request; unwrap throws it again. */
+export function refusal(error: CliError, status: number): Response {
+  const { type, message } = error.body
+  const response = Response.json({ error: { type, message } }, { status })
+  refusals.set(response.headers, error)
+  return response
+}
+
 /** An SDK error as a CliError; anything else is returned as it is. */
 function cliError(error: unknown): unknown {
   if (error instanceof APIError) {
+    const refused = refusals.get(error.headers)
+    if (refused) return refused
     // The SDK reads the error envelope: a type means the body was one.
     if (error.type === undefined)
       return new CliError(ExitCode.ApiError, {

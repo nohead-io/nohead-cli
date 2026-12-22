@@ -13,6 +13,10 @@ release's section is its GitHub release's notes.
   the same file into another of your projects within 24 hours. Both reused
   the first project's idempotency keys, so the second import was refused, or
   reported the first project's records as created.
+- **Breaking:** when the sign-in of `nohead login` reaches several projects
+  and none is chosen, a command that names a collection by its slug, such as
+  `records list posts`, exits with 2, a usage error, as other commands do. It
+  exited with 1.
 
 ## 0.14.0
 
