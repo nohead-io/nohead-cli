@@ -17,6 +17,8 @@ import {
   DRF_A,
   draft,
   field,
+  migration,
+  migrationPreview,
   record,
   revision,
 } from "../test/fixtures.ts"
@@ -34,6 +36,27 @@ const page = <T>(data: T[], next_cursor: string | null = null) => ({
   meta: { next_cursor, has_more: next_cursor !== null },
 })
 const me = () => contractResponse("me_get", ME)
+/** The API refusing an operation the key may not do. */
+const refused = (operation: string, message: string) =>
+  contractResponse(
+    operation,
+    { error: { type: "authorization_error", message, request_id: "req_1" } },
+    { status: 403 }
+  )
+/** The API's answer for a record without a schedule. */
+const notScheduled = () =>
+  contractResponse(
+    "records_get_schedule",
+    {
+      error: {
+        type: "not_found",
+        message: "The record has no schedule",
+        request_id: "req_1",
+        details: [{ code: "not_scheduled", message: "set one with PUT" }],
+      },
+    },
+    { status: 404 }
+  )
 const body = async (request: Request) => JSON.parse(await request.text())
 /** An export's manifest.json, as `export` writes it, with `overrides`. */
 const exportManifest = (overrides: Record<string, unknown> = {}) =>
@@ -432,32 +455,15 @@ describe("fields", () => {
         "GET /v1/collections/events/fields": () =>
           contractResponse("fields_list", page([starts])),
         [`POST /v1/collections/${starts.collection_id}/migrations`]: () =>
-          contractResponse("migrations_create", {
-            object: "field_migration_preview",
-            field_id: starts.id,
-            from: {
-              type: "date",
-              configuration: starts.configuration,
-              multiple: false,
-              required: false,
-            },
-            to: {
-              type: "date",
-              configuration: { description: "Doors open" },
-              multiple: false,
-              required: false,
-            },
-            conversion: "conditional",
-            records: {
-              total: 1,
-              unchanged: 0,
-              converted: 1,
-              backfilled: 0,
-              cleared: 0,
-              invalid: 0,
-            },
-            samples: [],
-          }),
+          contractResponse(
+            "migrations_create",
+            migrationPreview({
+              field_id: starts.id,
+              from: { type: "date", configuration: starts.configuration },
+              to: { configuration: { description: "Doors open" } },
+              records: { total: 1, converted: 1 },
+            })
+          ),
       },
     })
 
@@ -629,21 +635,7 @@ describe("records", () => {
             "records_get",
             record(REC_A, { title: "Hello" }, { published_at: NOW })
           ),
-        [`GET /v1/records/${REC_A}/schedule`]: () =>
-          contractResponse(
-            "records_get_schedule",
-            {
-              error: {
-                type: "not_found",
-                message: "The record has no schedule",
-                request_id: "req_1",
-                details: [
-                  { code: "not_scheduled", message: "set one with PUT" },
-                ],
-              },
-            },
-            { status: 404 }
-          ),
+        [`GET /v1/records/${REC_A}/schedule`]: notScheduled,
       },
     })
 
@@ -662,16 +654,9 @@ describe("records", () => {
             record(REC_A, { title: "Hello" }, { published_at: NOW })
           ),
         [`GET /v1/records/${REC_A}/schedule`]: () =>
-          contractResponse(
+          refused(
             "records_get_schedule",
-            {
-              error: {
-                type: "authorization_error",
-                message: "Published-only API keys cannot read schedules",
-                request_id: "req_1",
-              },
-            },
-            { status: 403 }
+            "Published-only API keys cannot read schedules"
           ),
       },
     })
@@ -686,16 +671,9 @@ describe("records", () => {
         [`GET /v1/records/${REC_A}`]: () =>
           contractResponse("records_get", record(REC_A, { title: "Hello" })),
         [`GET /v1/records/${REC_A}/schedule`]: () =>
-          contractResponse(
+          refused(
             "records_get_schedule",
-            {
-              error: {
-                type: "authorization_error",
-                message: "Published-only API keys cannot read schedules",
-                request_id: "req_1",
-              },
-            },
-            { status: 403 }
+            "Published-only API keys cannot read schedules"
           ),
       },
     })
@@ -710,21 +688,7 @@ describe("records", () => {
   it("schedules a record that has no schedule yet", async () => {
     const t = testRuntime({
       routes: {
-        [`GET /v1/records/${REC_A}/schedule`]: () =>
-          contractResponse(
-            "records_get_schedule",
-            {
-              error: {
-                type: "not_found",
-                message: "The record has no schedule",
-                request_id: "req_1",
-                details: [
-                  { code: "not_scheduled", message: "set one with PUT" },
-                ],
-              },
-            },
-            { status: 404 }
-          ),
+        [`GET /v1/records/${REC_A}/schedule`]: notScheduled,
         [`PUT /v1/records/${REC_A}/schedule`]: async (request) =>
           contractResponse("records_schedule", {
             object: "schedule",
@@ -1323,12 +1287,6 @@ describe("schema push", () => {
 
   it("migrates a field into a unique one, checked by the dry run", async () => {
     let sent: Record<string, unknown> = {}
-    const definition = {
-      type: "text",
-      configuration: {},
-      multiple: false,
-      required: false,
-    } as const
     const t = push(
       () => contractResponse("fields_reorder", fieldOrder),
       "title: { type: text, required: true }\n      headline: text\n      code: { type: integer, unique: true }",
@@ -1337,26 +1295,14 @@ describe("schema push", () => {
           request
         ) => {
           sent = await body(request)
-          return contractResponse("migrations_create", {
-            object: "field_migration_preview",
-            field_id: code.id,
-            from: definition,
-            to: {
-              ...definition,
-              type: "integer",
-              configuration: { unique: true },
-            },
-            conversion: "conditional",
-            records: {
-              total: 1,
-              unchanged: 0,
-              converted: 0,
-              backfilled: 0,
-              cleared: 0,
-              invalid: 1,
-            },
-            samples: [],
-          })
+          return contractResponse(
+            "migrations_create",
+            migrationPreview({
+              field_id: code.id,
+              to: { type: "integer", configuration: { unique: true } },
+              records: { total: 1, invalid: 1 },
+            })
+          )
         },
       }
     )
@@ -1382,12 +1328,6 @@ describe("schema push", () => {
       position: 1,
       configuration: { max_length: 8, description: "Short" },
     })
-    const definition = {
-      type: "text",
-      configuration: short.configuration,
-      multiple: false,
-      required: false,
-    } as const
     const t = testRuntime({
       files: {
         "nohead.schema.yaml":
@@ -1404,26 +1344,18 @@ describe("schema push", () => {
           request
         ) => {
           sent = await body(request)
-          return contractResponse("migrations_create", {
-            object: "field_migration_preview",
-            field_id: short.id,
-            from: definition,
-            to: {
-              ...definition,
-              type: "long_text",
-              configuration: { description: "Short" },
-            },
-            conversion: "conditional",
-            records: {
-              total: 1,
-              unchanged: 0,
-              converted: 0,
-              backfilled: 0,
-              cleared: 0,
-              invalid: 1,
-            },
-            samples: [],
-          })
+          return contractResponse(
+            "migrations_create",
+            migrationPreview({
+              field_id: short.id,
+              from: { configuration: short.configuration },
+              to: {
+                type: "long_text",
+                configuration: { description: "Short" },
+              },
+              records: { total: 1, invalid: 1 },
+            })
+          )
         },
       },
     })
@@ -1579,37 +1511,17 @@ describe("schema pull, diff and push refusals", () => {
   })
 
   const preview = (
-    to: Partial<{ type: string; required: boolean }>,
+    to: Partial<Pick<Field, "type" | "required">>,
     records: Record<string, number>
   ) =>
-    contractResponse("migrations_create", {
-      object: "field_migration_preview",
-      field_id: summary.id,
-      from: {
-        type: "text",
-        configuration: {},
-        multiple: false,
-        required: false,
-      },
-      to: {
-        type: "text",
-        configuration: {},
-        multiple: false,
-        required: false,
-        ...to,
-      },
-      conversion: "conditional",
-      records: {
-        total: 1,
-        unchanged: 0,
-        converted: 0,
-        backfilled: 0,
-        cleared: 0,
-        invalid: 0,
-        ...records,
-      },
-      samples: [],
-    })
+    contractResponse(
+      "migrations_create",
+      migrationPreview({
+        field_id: summary.id,
+        to,
+        records: { total: 1, ...records },
+      })
+    )
 
   it("previews a migration's effect on records in diff", async () => {
     let sent: Record<string, unknown> = {}
@@ -1845,17 +1757,7 @@ describe("schema: search settings", () => {
       const relation = {
         type: "relation",
         configuration: { target_collection_id: PEOPLE_ID },
-        multiple: false,
-        required: false,
       } as const
-      const counts = {
-        total: 0,
-        unchanged: 0,
-        converted: 0,
-        backfilled: 0,
-        cleared: 0,
-        invalid: 0,
-      }
       const t = project(
         {
           [FILE]: `collections:\n  posts:\n    fields:\n      title: text\n      body: { type: long_text, search: { returned: false } }\n      cover: { type: asset, search: { returned: [image_url, alt] } }\n      author: { type: relation, collection: people, ${options}search: { ${search} } }\n  people:\n    fields:\n      name: text\n      role: text\n      email: text\n`,
@@ -1863,44 +1765,23 @@ describe("schema: search settings", () => {
         {
           [`POST /v1/collections/${COLLECTION_ID}/migrations`]: (request) =>
             new URL(request.url).searchParams.get("dry_run") === "true"
-              ? contractResponse("migrations_create", {
-                  object: "field_migration_preview",
-                  field_id: author.id,
-                  from: relation,
-                  to: relation,
-                  conversion: "conditional",
-                  records: counts,
-                  samples: [],
-                })
+              ? contractResponse(
+                  "migrations_create",
+                  migrationPreview({
+                    field_id: author.id,
+                    from: relation,
+                    to: {},
+                    records: {},
+                  })
+                )
               : contractResponse(
                   "migrations_create",
-                  {
-                    id: "mig_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-                    object: "field_migration",
-                    collection_id: COLLECTION_ID,
+                  migration("complete", {
                     field_id: author.id,
-                    status: "complete",
                     from: relation,
-                    to: { ...relation, multiple: true },
-                    backfill: null,
-                    on_invalid: "fail",
-                    time_zone: null,
-                    records: counts,
-                    failure: null,
-                    schema_change_id: "sch_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-                    cancel_requested_at: null,
-                    actor: {
-                      type: "api_key",
-                      id: "key_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-                      name: "ci",
-                    },
-                    via: "cli",
-                    note: null,
-                    request_id: "req_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-                    created_at: NOW,
-                    started_at: NOW,
-                    completed_at: NOW,
-                  },
+                    to: { multiple: true },
+                    records: {},
+                  }),
                   { status: 202 }
                 ),
           [`POST /v1/collections/${PEOPLE_ID}/fields`]: () =>
@@ -1990,11 +1871,6 @@ describe("schema push: a relation into a collection the push creates", () => {
     "      category: { type: relation, collection: categories }",
     "",
   ].join("\n")
-  const definition = {
-    configuration: {},
-    multiple: false,
-    required: false,
-  } as const
   const setup = (
     requests: string[],
     sent: Record<string, unknown>[] = [],
@@ -2022,10 +1898,10 @@ describe("schema push: a relation into a collection the push creates", () => {
         [`POST /v1/collections/${COLLECTION_ID}/migrations`]: async (
           request
         ) => {
-          const migration = await body(request)
+          const change = await body(request)
           const dryRun =
             new URL(request.url).searchParams.get("dry_run") === "true"
-          sent.push(migration)
+          sent.push(change)
           requests.push(dryRun ? "dry run" : "migrate")
           if (refuse)
             return contractResponse(
@@ -2038,66 +1914,30 @@ describe("schema push: a relation into a collection the push creates", () => {
               { status: 422 }
             )
           if (dryRun)
-            return contractResponse("migrations_create", {
-              object: "field_migration_preview",
-              field_id: category.id,
-              from: { ...definition, type: "json" },
-              to: {
-                ...definition,
-                type: "relation",
-                configuration: { target_collection_id: COLLECTION_ID },
-              },
-              conversion: "conditional",
-              records: {
-                total: 2,
-                unchanged: 1,
-                converted: 0,
-                backfilled: 0,
-                cleared: 0,
-                invalid: 1,
-              },
-              samples: [],
-            })
+            return contractResponse(
+              "migrations_create",
+              migrationPreview({
+                field_id: category.id,
+                from: { type: "json" },
+                to: {
+                  type: "relation",
+                  configuration: { target_collection_id: COLLECTION_ID },
+                },
+                records: { total: 2, unchanged: 1, invalid: 1 },
+              })
+            )
           return contractResponse(
             "migrations_create",
-            {
-              id: "mig_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-              object: "field_migration",
-              collection_id: COLLECTION_ID,
+            migration("complete", {
               field_id: category.id,
-              status: "complete",
-              from: { ...definition, type: "json" },
+              from: { type: "json" },
               to: {
-                ...definition,
                 type: "relation",
                 configuration: { target_collection_id: CATEGORIES_ID },
               },
-              backfill: null,
               on_invalid: "clear",
-              time_zone: null,
-              records: {
-                total: 2,
-                unchanged: 1,
-                converted: 0,
-                backfilled: 0,
-                cleared: 1,
-                invalid: 0,
-              },
-              failure: null,
-              schema_change_id: "sch_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-              cancel_requested_at: null,
-              actor: {
-                type: "api_key",
-                id: "key_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-                name: "ci",
-              },
-              via: "cli",
-              note: null,
-              request_id: "req_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-              created_at: NOW,
-              started_at: NOW,
-              completed_at: NOW,
-            },
+              records: { total: 2, unchanged: 1, cleared: 1 },
+            }),
             { status: 202 }
           )
         },
@@ -2431,72 +2271,8 @@ describe("schema push: the organization's collection limit", () => {
   })
 })
 
-describe("flags", () => {
-  it("lists feature flags for the key's context", async () => {
-    const t = testRuntime({
-      routes: {
-        "GET /v1/feature-flags": () =>
-          contractResponse("feature_flags_list", {
-            object: "feature_flags",
-            organization_id: "org_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-            project_id: PROJECT_ID,
-            flags: { self_serve_organizations: false },
-          }),
-      },
-    })
-
-    await t.ok(["flags"])
-    expect(t.out()).toMatch(/self_serve_organizations\s+no/)
-  })
-})
-
-// A migration of products.price from text to decimal.
+/** The field of the fixtures' migrations. */
 const price = field({ key: "price", type: "text" })
-const asText = {
-  type: "text",
-  configuration: {},
-  multiple: false,
-  required: false,
-} as const
-const asDecimal = { ...asText, type: "decimal" } as const
-const migrationCounts = (overrides = {}) => ({
-  total: 2,
-  unchanged: 0,
-  converted: 1,
-  backfilled: 0,
-  cleared: 0,
-  invalid: 0,
-  ...overrides,
-})
-const migration = (status: string, overrides = {}) => ({
-  id: "mig_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-  object: "field_migration",
-  collection_id: "col_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-  field_id: price.id,
-  status,
-  from: asText,
-  to: asDecimal,
-  backfill: null,
-  on_invalid: "fail",
-  time_zone: null,
-  records: migrationCounts(),
-  failure: null,
-  schema_change_id:
-    status === "complete" ? "sch_01J9ZQ3F8X5W2K7M4N6P0R1S2T" : null,
-  cancel_requested_at: null,
-  actor: {
-    type: "api_key",
-    id: "key_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-    name: "ci",
-  },
-  via: "cli",
-  note: null,
-  request_id: "req_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-  created_at: NOW,
-  started_at: status === "pending" ? null : NOW,
-  completed_at: ["complete", "failed"].includes(status) ? NOW : null,
-  ...overrides,
-})
 
 describe("field migrations", () => {
   const fieldsPage = () => contractResponse("fields_list", page([price]))
@@ -2506,32 +2282,33 @@ describe("field migrations", () => {
       routes: {
         "GET /v1/collections/products/fields": fieldsPage,
         [`POST /v1/collections/${price.collection_id}/migrations`]: () =>
-          contractResponse("migrations_create", {
-            object: "field_migration_preview",
-            field_id: price.id,
-            from: asText,
-            to: asDecimal,
-            conversion: "conditional",
-            records: migrationCounts({ invalid: 1, converted: 1 }),
-            samples: [
-              {
-                record_id: REC_A,
-                deleted_at: null,
-                outcome: "invalid",
-                before: "cheap",
-                after: null,
-                error: { code: "not_convertible", message: "is not a number" },
-              },
-              {
-                record_id: REC_B,
-                deleted_at: null,
-                outcome: "converted",
-                before: "9.5",
-                after: 9.5,
-                error: null,
-              },
-            ],
-          }),
+          contractResponse(
+            "migrations_create",
+            migrationPreview({
+              records: { total: 2, converted: 1, invalid: 1 },
+              samples: [
+                {
+                  record_id: REC_A,
+                  deleted_at: null,
+                  outcome: "invalid",
+                  before: "cheap",
+                  after: null,
+                  error: {
+                    code: "not_convertible",
+                    message: "is not a number",
+                  },
+                },
+                {
+                  record_id: REC_B,
+                  deleted_at: null,
+                  outcome: "converted",
+                  before: "9.5",
+                  after: 9.5,
+                  error: null,
+                },
+              ],
+            })
+          ),
       },
     })
 
@@ -3119,35 +2896,26 @@ describe("saved keys", () => {
     }
 
     it("says in whoami when NOHEAD_API_KEY overrides the folder's nohead.json", async () => {
-      const t = testRuntime({
-        env: {
-          ...env,
-          NOHEAD_API_KEY: "nohead_sk_env",
-          NOHEAD_API_URL: "http://api.test",
-        },
-        files: {
-          ...saved(keys),
-          "/work/nohead.json": JSON.stringify({ project: "prj_linked" }),
-        },
-        routes: { "GET /v1/me": me },
-      })
+      const linked = () =>
+        testRuntime({
+          env: {
+            ...env,
+            NOHEAD_API_KEY: "nohead_sk_env",
+            NOHEAD_API_URL: "http://api.test",
+          },
+          files: {
+            ...saved(keys),
+            "/work/nohead.json": JSON.stringify({ project: "prj_linked" }),
+          },
+          routes: { "GET /v1/me": me },
+        })
+      const t = linked()
       await t.ok(["whoami"])
       expect(t.out()).toContain(
         "not used: /work/nohead.json (NOHEAD_API_KEY wins)"
       )
 
-      const json = testRuntime({
-        env: {
-          ...env,
-          NOHEAD_API_KEY: "nohead_sk_env",
-          NOHEAD_API_URL: "http://api.test",
-        },
-        files: {
-          ...saved(keys),
-          "/work/nohead.json": JSON.stringify({ project: "prj_linked" }),
-        },
-        routes: { "GET /v1/me": me },
-      })
+      const json = linked()
       await json.ok(["--json", "whoami"])
       expect(json.json()).toMatchObject({
         project_id: PROJECT_ID,
@@ -3632,103 +3400,6 @@ describe("assets", () => {
   })
 })
 
-/** A webhook's health before its first delivery attempt. */
-const HEALTHY = {
-  disabled_reason: null,
-  last_attempt_at: null,
-  last_status_code: null,
-  last_error: null,
-  last_succeeded_at: null,
-  failing_since: null,
-}
-
-describe("webhooks", () => {
-  it("creates a webhook for chosen events and prints its secret", async () => {
-    const t = testRuntime({
-      routes: {
-        "GET /v1/me": me,
-        [`POST /v1/projects/${PROJECT_ID}/webhooks`]: async (request) =>
-          contractResponse(
-            "webhooks_create",
-            {
-              id: "wh_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-              object: "webhook",
-              project_id: PROJECT_ID,
-              published_only: false,
-              ...(await body(request)),
-              enabled: true,
-              ...HEALTHY,
-              deleted_at: null,
-              purge_after: null,
-              secret: "whsec_c2VjcmV0",
-              created_at: NOW,
-              updated_at: NOW,
-            },
-            { status: 201 }
-          ),
-      },
-    })
-
-    await t.ok([
-      "webhooks",
-      "create",
-      "--url",
-      "https://example.com/hook",
-      "--events",
-      "record.created, record.published",
-    ])
-
-    expect(await body(t.requests[1])).toEqual({
-      url: "https://example.com/hook",
-      description: null,
-      event_types: ["record.created", "record.published"],
-      published_only: false,
-    })
-    expect(t.out()).toContain("Signing secret: whsec_c2VjcmV0")
-  })
-
-  it("creates a published-only webhook with --published-only", async () => {
-    const t = testRuntime({
-      routes: {
-        "GET /v1/me": me,
-        [`POST /v1/projects/${PROJECT_ID}/webhooks`]: async (request) =>
-          contractResponse(
-            "webhooks_create",
-            {
-              id: "wh_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
-              object: "webhook",
-              project_id: PROJECT_ID,
-              ...(await body(request)),
-              enabled: true,
-              ...HEALTHY,
-              deleted_at: null,
-              purge_after: null,
-              secret: "whsec_c2VjcmV0",
-              created_at: NOW,
-              updated_at: NOW,
-            },
-            { status: 201 }
-          ),
-      },
-    })
-
-    await t.ok([
-      "webhooks",
-      "create",
-      "--url",
-      "https://example.com/hook",
-      "--events",
-      "record.*",
-      "--published-only",
-    ])
-
-    expect(await body(t.requests[1])).toMatchObject({
-      event_types: ["record.*"],
-      published_only: true,
-    })
-  })
-})
-
 const auditEvent = {
   id: "evt_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
   object: "event",
@@ -3891,18 +3562,6 @@ describe("drafts", () => {
 
     await t.ok(["drafts", "unschedule", DRF_A])
     expect(t.requests[2].method).toBe("DELETE")
-  })
-
-  it("discards a draft with --yes", async () => {
-    const t = testRuntime({
-      routes: {
-        [`DELETE /v1/drafts/${DRF_A}`]: () =>
-          contractResponse("drafts_discard", draft({ title: "Hello" })),
-      },
-    })
-
-    await t.ok(["drafts", "discard", DRF_A, "--yes"])
-    expect(t.out()).toContain(`Discarded ${DRF_A}`)
   })
 })
 
@@ -4250,14 +3909,6 @@ describe("export", () => {
   })
 
   it("exports without what a key can't read, and says so in the manifest", async () => {
-    const refused = (operation: string, message: string) =>
-      contractResponse(
-        operation,
-        {
-          error: { type: "authorization_error", message, request_id: "req_1" },
-        },
-        { status: 403 }
-      )
     const t = testRuntime({
       routes: {
         "GET /v1/me": me,
@@ -4304,14 +3955,6 @@ describe("export", () => {
   // Progress goes to stderr for people; a script reading --json gets one
   // document there, the error.
   it("with --json, leaves only the error on stderr when it fails", async () => {
-    const refused = (operation: string, message: string, status: number) =>
-      contractResponse(
-        operation,
-        {
-          error: { type: "authorization_error", message, request_id: "req_1" },
-        },
-        { status }
-      )
     const t = testRuntime({
       routes: {
         "GET /v1/me": me,
@@ -4320,16 +3963,11 @@ describe("export", () => {
         [`GET /v1/collections/${COLLECTION_ID}/records`]: () =>
           contractResponse("records_list", page([record(REC_A, {})])),
         [`GET /v1/collections/${COLLECTION_ID}/drafts`]: () =>
-          refused(
-            "drafts_list",
-            "Published-only API keys cannot read drafts",
-            403
-          ),
+          refused("drafts_list", "Published-only API keys cannot read drafts"),
         [`GET /v1/projects/${PROJECT_ID}/assets`]: () =>
           refused(
             "assets_list",
-            "The API key is missing the assets:read scope",
-            403
+            "The API key is missing the assets:read scope"
           ),
       },
     })
@@ -4859,6 +4497,16 @@ describe("import", () => {
   })
 })
 
+/** A webhook's health before its first delivery attempt. */
+const HEALTHY = {
+  disabled_reason: null,
+  last_attempt_at: null,
+  last_status_code: null,
+  last_error: null,
+  last_succeeded_at: null,
+  failing_since: null,
+}
+
 const WEBHOOK_ID = "wh_01J9ZQ3F8X5W2K7M4N6P0R1S2T"
 const DELIVERY_ID = "whd_01J9ZQ3F8X5W2K7M4N6P0R1S2T"
 const webhook = {
@@ -4919,6 +4567,16 @@ const schemaChange = {
 // response as the API sent it.
 describe("commands with a single request", () => {
   const title = field({ key: "title" })
+  const webhookCreated = () =>
+    contractResponse(
+      "webhooks_create",
+      { ...webhook, secret: "whsec_c2VjcmV0" },
+      { status: 201 }
+    )
+  const found = (records: ReturnType<typeof record>[]) => ({
+    ...page(records),
+    meta: { ...page(records).meta, total_estimate: records.length },
+  })
 
   it.each<{
     argv: string[]
@@ -5021,6 +4679,16 @@ describe("commands with a single request", () => {
       output: `Deleted field title. Restore it with: nohead fields restore posts ${title.id}`,
     },
     {
+      argv: ["records", "publish", REC_A],
+      request: `POST /v1/records/${REC_A}/publication`,
+      response: () =>
+        contractResponse(
+          "records_publish",
+          record(REC_A, {}, { published_at: NOW, revision: 2 })
+        ),
+      output: `Published ${REC_A} (revision 2)`,
+    },
+    {
       argv: ["records", "unpublish", REC_A],
       request: `DELETE /v1/records/${REC_A}/publication`,
       response: () =>
@@ -5046,6 +4714,84 @@ describe("commands with a single request", () => {
       response: () =>
         contractResponse("records_restore", record(REC_A, {}, { revision: 4 })),
       output: `Restored ${REC_A} (revision 4)`,
+    },
+    {
+      argv: ["drafts", "get", DRF_A, "--expand", "author, tags"],
+      request: `GET /v1/drafts/${DRF_A}?expand=author%2Ctags`,
+      response: () =>
+        contractResponse(
+          "drafts_get",
+          draft(
+            { title: "Hello" },
+            { schedule: { merge_at: NOW, last_error: null } }
+          )
+        ),
+      output: new RegExp(
+        `changes: +title\nmerges at: +${NOW}\ncreated by: +ci\nupdated at: +${NOW}\ntitle: +Hello\n$`
+      ),
+    },
+    {
+      argv: ["drafts", "discard", DRF_A, "--yes"],
+      request: `DELETE /v1/drafts/${DRF_A}`,
+      response: () =>
+        contractResponse("drafts_discard", draft({ title: "Hello" })),
+      output: `Discarded ${DRF_A}`,
+    },
+    {
+      // Across the project; only published_at's existence filters there.
+      argv: ["search", "soup", "--filter", "published_at exists"],
+      request: `GET /v1/projects/${PROJECT_ID}/search?q=soup&limit=20&filter%5Bpublished_at%5D%5Bexists%5D=true`,
+      response: () =>
+        contractResponse(
+          "projects_search",
+          found([
+            record(REC_A, { title: "Lentil soup" }, { published_at: NOW }),
+            record(
+              REC_B,
+              { title: "Soup bowl" },
+              { collection: "products", published_at: NOW }
+            ),
+          ])
+        ),
+      output: new RegExp(
+        `${REC_A} +posts +published +Lentil soup\n${REC_B} +products +published +Soup bowl\n+2 matches\n$`
+      ),
+    },
+    {
+      argv: [
+        "search",
+        "soup",
+        "--collection",
+        "posts",
+        "--filter",
+        "servings>2",
+        "--sort",
+        "-created_at",
+        "--limit",
+        "5",
+      ],
+      request:
+        "GET /v1/collections/posts/search?q=soup&filter%5Bservings%5D%5Bgt%5D=2&sort=-created_at&limit=5",
+      response: () =>
+        contractResponse(
+          "collections_search",
+          found([record(REC_A, { title: "Lentil soup" })])
+        ),
+      output: new RegExp(
+        `${REC_A} +posts +unpublished +Lentil soup\n+1 match\n$`
+      ),
+    },
+    {
+      argv: ["flags"],
+      request: "GET /v1/feature-flags",
+      response: () =>
+        contractResponse("feature_flags_list", {
+          object: "feature_flags",
+          organization_id: "org_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
+          project_id: PROJECT_ID,
+          flags: { self_serve_organizations: false },
+        }),
+      output: /self_serve_organizations\s+no/,
     },
     {
       argv: [
@@ -5172,6 +4918,45 @@ describe("commands with a single request", () => {
           purge_after: NOW,
         }),
       output: /\nstatus: +deleted\n$/,
+    },
+    {
+      argv: [
+        "webhooks",
+        "create",
+        "--url",
+        "https://example.com/hook",
+        "--events",
+        "record.created, record.published",
+      ],
+      request: `POST /v1/projects/${PROJECT_ID}/webhooks`,
+      body: {
+        url: "https://example.com/hook",
+        description: null,
+        event_types: ["record.created", "record.published"],
+        published_only: false,
+      },
+      response: webhookCreated,
+      output: "Signing secret: whsec_c2VjcmV0",
+    },
+    {
+      argv: [
+        "webhooks",
+        "create",
+        "--url",
+        "https://example.com/hook",
+        "--events",
+        "record.*",
+        "--published-only",
+      ],
+      request: `POST /v1/projects/${PROJECT_ID}/webhooks`,
+      body: {
+        url: "https://example.com/hook",
+        description: null,
+        event_types: ["record.*"],
+        published_only: true,
+      },
+      response: webhookCreated,
+      output: "Signing secret: whsec_c2VjcmV0",
     },
     {
       // Turns on again a webhook Nohead disabled.
@@ -5312,7 +5097,7 @@ describe("commands with a single request", () => {
       output: `Retrying ${DELIVERY_ID}`,
     },
   ])(
-    "$argv.0 $argv.1",
+    "$argv",
     async ({ argv, request, body: sent, response, routes, output }) => {
       const api = () =>
         testRuntime({

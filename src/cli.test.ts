@@ -27,13 +27,6 @@ describe("nohead health", () => {
     expect(t.json()).toEqual(healthy)
   })
 
-  it("calls the API URL from NOHEAD_API_URL", async () => {
-    const t = testRuntime({ routes: { "GET /v1/health": health } })
-
-    await t.ok(["health"])
-    expect(t.requests[0].url).toBe("http://api.test/v1/health")
-  })
-
   it("reports API errors on stderr with the request ID and exits 1", async () => {
     const error = {
       type: "service_unavailable",

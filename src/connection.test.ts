@@ -656,21 +656,16 @@ describe("a connection", () => {
     })
   })
 
-  it("signs out of the connection even when nohead.json can't be read", async () => {
+  it.each([
+    ["nohead.json can't be read", { files: { "/work/nohead.json": "{" } }],
+    [
+      "NOHEAD_API_KEY is set",
+      { env: { NOHEAD_API_KEY: "nohead_sk_test0000000_secret" } },
+    ],
+  ])("signs out of the connection even when %s", async (_, options) => {
     const t = signedIn(
       { "POST /oauth/revoke": () => Response.json({}) },
-      { files: { "/work/nohead.json": "{" } }
-    )
-
-    await t.ok(["logout"])
-
-    expect(JSON.parse(t.text(CONFIG)).connections).toEqual({})
-  })
-
-  it("signs out even with NOHEAD_API_KEY set", async () => {
-    const t = signedIn(
-      { "POST /oauth/revoke": () => Response.json({}) },
-      { env: { NOHEAD_API_KEY: "nohead_sk_test0000000_secret" } }
+      options
     )
 
     await t.ok(["logout"])

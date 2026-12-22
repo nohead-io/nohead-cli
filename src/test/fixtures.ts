@@ -161,6 +161,101 @@ export function asset(status: "pending" | "ready" = "ready") {
   }
 }
 
+/** A field's definition in a migration: what the test gives, over plain text. */
+type Definition = Partial<
+  Pick<Field, "type" | "multiple" | "required"> & {
+    configuration: Record<string, unknown>
+  }
+>
+
+/**
+ * What a migration and its preview share: by default products.price, from text
+ * to decimal. `to` is what changes from `from`; `records` are the counts that
+ * aren't zero.
+ */
+function migrationOf({
+  from = {},
+  to = { type: "decimal" },
+  records = { total: 2, converted: 1 },
+}: {
+  from?: Definition
+  to?: Definition
+  records?: Record<string, number>
+}) {
+  const before = {
+    type: "text",
+    configuration: {},
+    multiple: false,
+    required: false,
+    ...from,
+  }
+  return {
+    field_id: field({ key: "price" }).id,
+    from: before,
+    to: { ...before, ...to },
+    records: {
+      total: 0,
+      unchanged: 0,
+      converted: 0,
+      backfilled: 0,
+      cleared: 0,
+      invalid: 0,
+      ...records,
+    },
+  }
+}
+
+type MigrationOptions = Parameters<typeof migrationOf>[0] &
+  Record<string, unknown>
+
+/** What a migration's dry run answers. */
+export function migrationPreview({
+  from,
+  to,
+  records,
+  ...overrides
+}: MigrationOptions = {}) {
+  return {
+    object: "field_migration_preview",
+    ...migrationOf({ from, to, records }),
+    conversion: "conditional",
+    samples: [],
+    ...overrides,
+  }
+}
+
+export function migration(
+  status: "pending" | "running" | "complete" | "failed",
+  { from, to, records, ...overrides }: MigrationOptions = {}
+) {
+  return {
+    id: "mig_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
+    object: "field_migration",
+    collection_id: COLLECTION_ID,
+    ...migrationOf({ from, to, records }),
+    status,
+    backfill: null,
+    on_invalid: "fail",
+    time_zone: null,
+    failure: null,
+    schema_change_id:
+      status === "complete" ? "sch_01J9ZQ3F8X5W2K7M4N6P0R1S2T" : null,
+    cancel_requested_at: null,
+    actor: {
+      type: "api_key",
+      id: "key_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
+      name: "ci",
+    },
+    via: "cli",
+    note: null,
+    request_id: "req_01J9ZQ3F8X5W2K7M4N6P0R1S2T",
+    created_at: NOW,
+    started_at: status === "pending" ? null : NOW,
+    completed_at: ["complete", "failed"].includes(status) ? NOW : null,
+    ...overrides,
+  }
+}
+
 export const ME = {
   object: "principal" as const,
   type: "api_key" as const,
