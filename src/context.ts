@@ -25,12 +25,14 @@ export const DEFAULT_API_URL = "https://api.nohead.io"
 
 export const origin = (url: string) => URL.parse(url)?.origin ?? url
 
-/**
- * A request that names a collection by its slug: lowercase only, where an
- * ID (`col_01J9…`) has capitals.
- */
-const bySlug = (url: string) =>
-  /^\/v1\/collections\/[a-z][a-z0-9_-]*(?:\/|$)/.test(new URL(url).pathname)
+/** A collection's slug: lowercase only, where an ID (`col_01J9…`) has capitals. */
+const isSlug = (collection: string) => /^[a-z][a-z0-9_-]*$/.test(collection)
+
+/** A request that names a collection by its slug. */
+const bySlug = (url: string) => {
+  const [, , resource, collection] = new URL(url).pathname.split("/")
+  return resource === "collections" && isSlug(collection ?? "")
+}
 
 /** An API URL without its trailing slashes, to append paths to. */
 export function apiBase(url: string): string {
@@ -156,6 +158,13 @@ export interface CommandContext {
    * only saved key's, or NOHEAD_API_KEY's own.
    */
   projectId: () => Promise<string>
+  /**
+   * The project a browser sign-in finds a collection in, for a key derived
+   * for Idempotency-Key: the sign-in's keys are shared by every project it
+   * reaches. Undefined for an ID, which names its own, and with an API key,
+   * which has one.
+   */
+  projectOfSlug: (collection: string) => Promise<string | undefined>
   /** Where the project comes from (chooseProject), for `whoami`. */
   projectChoice: () => ProjectChoice | undefined
   /**
@@ -485,6 +494,8 @@ export function createContext(
     baseUrl,
     credentials,
     projectId,
+    projectOfSlug: async (collection) =>
+      connection && isSlug(collection) ? projectId() : undefined,
     projectChoice,
     savedProjectChoice: () => choose(false),
     config,
