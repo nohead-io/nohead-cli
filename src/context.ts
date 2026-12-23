@@ -189,7 +189,7 @@ export interface CommandContext {
 
 /**
  * The Idempotency-Key of request `n` of a command that sends several (a
- * chunk of `records bulk`, a file of `assets upload`): `<--idempotency-key>:<n>`,
+ * batch of `records bulk`, a file of `assets upload`): `<--idempotency-key>:<n>`,
  * so each request has its own key and a rerun sends the same ones. Without
  * the flag, null: the SDK makes one up for each request.
  */

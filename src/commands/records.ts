@@ -63,6 +63,20 @@ export interface DataOptions {
   set?: string[]
 }
 
+/**
+ * Whether a record was left out because those before it filled the batch (the
+ * API changes 10 MB of records at a time), so that another batch can take it.
+ * A record that is too large itself has the same code on its `data`.
+ */
+function pastBatchLimit(result: RecordBatch["results"][number]): boolean {
+  return (
+    result.status === "failed" &&
+    (result.error.details ?? []).some(
+      (detail) => detail.field === "record_ids" && detail.code === "too_large"
+    )
+  )
+}
+
 export function withDataFlags(command: Command): Command {
   return command
     .option(
@@ -325,19 +339,25 @@ export function registerRecords(
             ).map((record) => record.id)
 
       const results: RecordBatch["results"] = []
+      let requests = 0
       for (let i = 0; i < targets.length; i += 100) {
-        const result = await unwrap(
-          ctx.api.records.bulk(
-            collection,
-            {
-              action,
-              record_ids: targets.slice(i, i + 100),
-              ...(data ? { data } : {}),
-            },
-            ctx.writeOptions(requestKey(ctx, i / 100))
+        let ids = targets.slice(i, i + 100)
+        // Each record's last result, in the order they were given.
+        const chunk = new Map<string, RecordBatch["results"][number]>()
+        while (ids.length > 0) {
+          const batch = await unwrap(
+            ctx.api.records.bulk(
+              collection,
+              { action, record_ids: ids, ...(data ? { data } : {}) },
+              ctx.writeOptions(requestKey(ctx, requests++))
+            )
           )
-        )
-        results.push(...result.results)
+          for (const result of batch.results) chunk.set(result.id, result)
+          const left = batch.results.filter(pastBatchLimit).map((r) => r.id)
+          // None fitted: sending the same batch again would change nothing.
+          ids = left.length < ids.length ? left : []
+        }
+        results.push(...chunk.values())
       }
       const failed = results.filter((r) => r.status === "failed")
       const changed = results.filter(

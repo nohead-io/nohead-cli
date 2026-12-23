@@ -3672,6 +3672,100 @@ describe("records bulk", () => {
     })
     expect(t.out()).toContain("rec_missing: Record not found")
   })
+
+  // A batch holds 10 MB of records; the API fails the ones past that.
+  describe("with records too large for one batch", () => {
+    const REC_C = REC_A.replace(/.$/, "C")
+    const failed = (id: string, field: string) => ({
+      id,
+      status: "failed",
+      error: {
+        type: "validation_error",
+        message: `Too large: ${field}`,
+        details: [{ field, code: "too_large", message: "too large" }],
+      },
+    })
+    /** Publishes as many of a request's records as `fits`; `refused` never fit. */
+    const publishing = (fits: number, refused: string[] = []) =>
+      testRuntime({
+        routes: {
+          "POST /v1/collections/posts/record-batches": async (request) => {
+            const { record_ids } = (await request.json()) as {
+              record_ids: string[]
+            }
+            const results = record_ids.map((id, n) =>
+              refused.includes(id)
+                ? failed(id, "data")
+                : n < fits
+                  ? {
+                      id,
+                      status: "succeeded",
+                      changed: true,
+                      record: record(id, { title: "T" }),
+                    }
+                  : failed(id, "record_ids")
+            )
+            const succeeded = results.filter(
+              (r) => r.status === "succeeded"
+            ).length
+            return contractResponse("records_bulk", {
+              object: "record_batch",
+              action: "publish",
+              succeeded,
+              failed: results.length - succeeded,
+              results,
+            })
+          },
+        },
+      })
+    const publish = ["records", "bulk", "publish", "posts", REC_A, REC_B, REC_C]
+    const sent = async (t: ReturnType<typeof publishing>) =>
+      Promise.all(
+        t.requests.map(
+          async (r) => ((await body(r)) as { record_ids: string[] }).record_ids
+        )
+      )
+
+    it("sends them again until all are changed, each with its own key", async () => {
+      const t = publishing(1)
+
+      await t.ok(["--json", "--idempotency-key", "deploy-42", ...publish])
+
+      expect(await sent(t)).toEqual([
+        [REC_A, REC_B, REC_C],
+        [REC_B, REC_C],
+        [REC_C],
+      ])
+      expect(t.requests.map((r) => r.headers.get("Idempotency-Key"))).toEqual([
+        "deploy-42:0",
+        "deploy-42:1",
+        "deploy-42:2",
+      ])
+      const result = JSON.parse(t.out())
+      expect(result).toMatchObject({ succeeded: 3, failed: 0 })
+      expect(result.results.map((r: { id: string }) => r.id)).toEqual([
+        REC_A,
+        REC_B,
+        REC_C,
+      ])
+    })
+
+    it("stops when a batch gets no further", async () => {
+      const t = publishing(0)
+
+      expect(await run(publish, t.runtime)).toBe(ExitCode.ApiError)
+      expect(t.requests).toHaveLength(1)
+      expect(t.out()).toContain("0 changed, 0 unchanged, 3 failed")
+    })
+
+    it("doesn't send a record that is too large itself again", async () => {
+      const t = publishing(3, [REC_B])
+
+      expect(await run(publish, t.runtime)).toBe(ExitCode.ApiError)
+      expect(t.requests).toHaveLength(1)
+      expect(t.out()).toContain(`${REC_B}: Too large: data`)
+    })
+  })
 })
 
 describe("rate limits", () => {
