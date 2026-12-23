@@ -17,6 +17,9 @@ release's section is its GitHub release's notes.
   and none is chosen, a command that names a collection by its slug, such as
   `records list posts`, exits with 2, a usage error, as other commands do. It
   exited with 1.
+- `records bulk` changes any number of large records. The API changes at most
+  10 MB of records in a batch and reports the rest as failed; the command
+  sends those again in further batches.
 
 ## 0.14.0
 
