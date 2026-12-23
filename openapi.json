@@ -469,7 +469,7 @@
       "post": {
         "operationId": "records_bulk",
         "summary": "Change many records",
-        "description": "Publishes, unpublishes, deletes, restores or updates\n(`update` with `data`, applied to each) up to 100 records. Each record\nis changed as if by its own request: one revision per effective\nchange, with its own audit event, webhook and search update. Records\nthat fail (not found, invalid, over a plan limit, a live record with\na pending draft for `publish`) are reported without stopping the\nothers. Needs `records:write`.\n",
+        "description": "Publishes, unpublishes, deletes, restores or updates\n(`update` with `data`, applied to each) up to 100 records. Each record\nis changed as if by its own request: one revision per effective\nchange, with its own audit event, webhook and search update. Records\nthat fail (not found, invalid, over a plan limit, a live record with\na pending draft for `publish`) are reported without stopping the\nothers. So are those past the first 10 MB of records (`too_large`):\nsend them in another batch. Needs `records:write`.\n",
         "tags": [
           "records"
         ],
@@ -2344,7 +2344,7 @@
       "patch": {
         "operationId": "fields_update",
         "summary": "Update a field",
-        "description": "Changes that keep existing record values valid. After a `key`\nchange the old key keeps working for 6 months as an alias (see\n`aliases`), so clients have time to move. Changing `type` or `multiple`, or a\n`configuration` that existing active records would violate, is rejected\nwith `requires_migration`: use `POST /v1/collections/{collection_id}/migrations`.\n`409` with detail code `deleted` while the field is deleted.\n",
+        "description": "Changes that keep existing record values valid. After a `key`\nchange the old key keeps working for 6 months as an alias (see\n`aliases`, at most 5: `422` otherwise), so clients have time to move. Changing `type` or `multiple`, or a\n`configuration` that existing active records would violate, is rejected\nwith `requires_migration`: use `POST /v1/collections/{collection_id}/migrations`.\n`409` with detail code `deleted` while the field is deleted.\n",
         "tags": [
           "fields"
         ],
@@ -4952,7 +4952,7 @@
       "Expand": {
         "name": "expand",
         "in": "query",
-        "description": "Comma-separated relation, asset or rich text field keys whose records or assets to embed under `expanded` (at most 5); for a rich text field, the assets its images show. A dotted key reaches one relation further: `author.photo` embeds the author, and the author's photo under the author's own `expanded`; it counts the author too. Embedding needs permission to read what is embedded, at each level: `records:read` for relations, `assets:read` for assets and rich text (`403` otherwise). A list embeds what its first 100 values point at, and a response embeds at most 10,000 records and assets, nested ones counted wherever they show (`400` otherwise: ask for fewer records or expand fewer fields).",
+        "description": "Comma-separated relation, asset or rich text field keys whose records or assets to embed under `expanded` (at most 5); for a rich text field, the assets its images show. A dotted key reaches one relation further: `author.photo` embeds the author, and the author's photo under the author's own `expanded`; it counts the author too. Embedding needs permission to read what is embedded, at each level: `records:read` for relations, `assets:read` for assets and rich text (`403` otherwise). A list embeds what its first 100 values point at, and a response embeds at most 10,000 records and assets, and 10 MB of records, nested ones counted wherever they show (`400` otherwise: ask for fewer records or expand fewer fields).",
         "schema": {
           "type": "string"
         },
@@ -5094,7 +5094,7 @@
       "Limit": {
         "name": "limit",
         "in": "query",
-        "description": "Page size.",
+        "description": "Page size. A page of records or drafts ends early once they hold 10 MB; `has_more` and `next_cursor` say whether there are more.",
         "schema": {
           "type": "integer",
           "minimum": 1,
