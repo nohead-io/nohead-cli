@@ -2626,7 +2626,7 @@
       "post": {
         "operationId": "fields_restore",
         "summary": "Restore a deleted field",
-        "description": "Brings a deleted field back with its values. `409` (detail code\n`duplicate_values`) for a unique field whose values records share\nnow, and for a collection that already has 100 active fields.\n",
+        "description": "Brings a deleted field back with its values. Past its `purge_after`\nit is being purged: `409` with detail code `purging`. Also `409`\n(detail code `duplicate_values`) for a unique field whose values\nrecords share now, and for a collection that already has 100 active\nfields.\n",
         "tags": [
           "fields"
         ],
