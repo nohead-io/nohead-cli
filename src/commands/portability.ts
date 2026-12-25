@@ -627,8 +627,8 @@ function importedValues(
       }
       const map = (id: unknown) => assetIds.get(String(id))
       if (kinds.richText.includes(field)) {
-        const { document, dropped: images } = remapImages(value, map)
-        dropped += images
+        const { document, dropped: left } = remapAssets(value, map)
+        dropped += left
         return [[field, document]]
       }
       if (!kinds.assets.includes(field)) return [[field, value]]
@@ -911,11 +911,12 @@ async function importContent(
 }
 
 /**
- * A rich text document with its images' asset IDs mapped to the imported
- * copies'; images of assets that were not copied are left out. Images go
- * between a document's blocks, so only those are looked at.
+ * A rich text document with the asset IDs of its images and videos mapped to
+ * the imported copies'; those whose asset was not copied are left out. They
+ * go between a document's blocks, so only those are looked at, and any with
+ * an asset ID counts, so a kind added later isn't imported with the old ID.
  */
-export function remapImages(
+export function remapAssets(
   value: unknown,
   map: (id: unknown) => string | undefined
 ): { document: unknown; dropped: number } {
@@ -924,15 +925,14 @@ export function remapImages(
     return { document: value, dropped: 0 }
   let dropped = 0
   const content = document.content.flatMap((node: unknown) => {
-    const image = node as { type?: unknown; attrs?: Record<string, unknown> }
-    if (image?.type !== "image" || !image.attrs || !("asset_id" in image.attrs))
-      return [node]
-    const id = map(image.attrs.asset_id)
+    const block = node as { attrs?: Record<string, unknown> | null } | null
+    if (!block?.attrs || !("asset_id" in block.attrs)) return [node]
+    const id = map(block.attrs.asset_id)
     if (id === undefined) {
       dropped += 1
       return []
     }
-    return [{ ...image, attrs: { ...image.attrs, asset_id: id } }]
+    return [{ ...block, attrs: { ...block.attrs, asset_id: id } }]
   })
   return { document: { ...document, content }, dropped }
 }
