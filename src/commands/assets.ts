@@ -171,7 +171,7 @@ export function registerAssets(
     )
     .option(
       "--alt <text>",
-      "alt text: what the image or video shows, the default wherever it is used (one file at a time)"
+      "alt text: what the image or video shows (one file at a time)"
     )
     .action(
       async (
@@ -228,7 +228,7 @@ export function registerAssets(
     .option("--filename <name>", "new filename (downloads use it)")
     .option(
       "--alt <text>",
-      'alt text: what the image or video shows, the default wherever it is used ("" clears it)'
+      'alt text: what the image or video shows ("" clears it)'
     )
     .action(
       async (id: string, options: { filename?: string; alt?: string }) => {
