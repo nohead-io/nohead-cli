@@ -4937,7 +4937,7 @@
       "RichText": {
         "name": "rich_text",
         "in": "query",
-        "description": "How rich text fields read in the records and drafts returned (and in records they embed with `expand`): `document`, the stored ProseMirror JSON document; `html`, an HTML fragment of known elements with every text and attribute escaped, to put in a page as it is; `markdown` (GitHub Flavored), which reads back as the same document when written; or `text`, plain text with no markup, for excerpts and descriptions: each block, list item and table cell on a line of its own, and a hard break a line break. Text leaves images and videos out, alt text and all, and is the text a rich text field's `min_length` and `max_length` count; written back, it would lose formatting, images and videos, so edit with `markdown` or `document`. Images and videos render with their URLs, so they need no `expand`. In HTML an image is a WebP rendition at most 1600 pixels wide with its `width` and `height` (an SVG as itself), and a video a `<video>` with controls that plays the asset's `media_url`. In Markdown both are `![alt](url)`, with the asset's `image_url` or `media_url`: most Markdown renderers make a video an `<img>`, so show videos from HTML. One whose asset was deleted is left out of HTML, and written as its asset ID in Markdown. Record history keeps documents.",
+        "description": "How rich text fields read in the records and drafts returned (and in records they embed with `expand`): `document`, the stored ProseMirror JSON document; `html`, an HTML fragment of known elements with every text and attribute escaped, to put in a page as it is; `markdown` (GitHub Flavored), which reads back as the same document when written; or `text`, plain text with no markup, for excerpts and descriptions: each block, list item and table cell on a line of its own, and a hard break a line break. Text leaves images and videos out, alt text and all, and is the text a rich text field's `min_length` and `max_length` count; written back, it would lose formatting, images and videos, so edit with `markdown` or `document`. Images and videos render with their URLs, so they need no `expand`. In HTML an image is a WebP rendition at most 1600 pixels wide with its `width` and `height` (an SVG as itself), and a video a `<video>` with controls that plays the asset's `media_url`, with its poster, `width` and `height` once it has them. In Markdown both are `![alt](url)`, with the asset's `image_url` or `media_url`: most Markdown renderers make a video an `<img>`, so show videos from HTML. One whose asset was deleted is left out of HTML, and written as its asset ID in Markdown. Record history keeps documents.",
         "schema": {
           "type": "string",
           "enum": [
@@ -6326,7 +6326,7 @@
             "description": "Asset IDs don't sort, so an asset field can't be sortable."
           },
           "returned": {
-            "description": "What public search hits return of the field: `true` (the default), each asset's ID with its default parts under `expanded`, an image's URL and dimensions where the field takes images and a file's URL and filename where it takes other files (`accepted_types`; both when it takes any file); a list of the parts to return instead, any of an image's `image_url` and `dimensions` (as `width` and `height`), an image's or a video's `alt`, and any file's `file_url`, `filename` and `content_type`; or `false`, nothing. A relation that returns the field from another collection returns the same parts. API reads expand what `?expand=` asks for.",
+            "description": "What public search hits return of the field: `true` (the default), each asset's ID with its default parts under `expanded`, an image's URL and dimensions where the field takes images and a file's URL and filename where it takes other files (`accepted_types`; both when it takes any file); a list of the parts to return instead, any of an image's `image_url` and `dimensions` (as `width` and `height`; a video's too, once it has a poster), an image's or a video's `alt`, and any file's `file_url`, `filename` and `content_type`; or `false`, nothing. A relation that returns the field from another collection returns the same parts. API reads expand what `?expand=` asks for.",
             "oneOf": [
               {
                 "type": "boolean"
@@ -10049,6 +10049,7 @@
           "deleted_at",
           "purge_after",
           "image_url",
+          "poster_url",
           "preview_url",
           "file_url",
           "media_url",
@@ -10095,13 +10096,14 @@
               "integer",
               "null"
             ],
-            "description": "Pixel width, for images."
+            "description": "Pixel width, for images, and for videos once they have a\n`poster_url`: a video's is its poster's, scaled down to fit in\n2000×2000 from a larger one.\n"
           },
           "height": {
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "description": "Pixel height, as `width`."
           },
           "status": {
             "type": "string",
@@ -10131,13 +10133,24 @@
               "https://images.nohead.io/plain/0199f5c2-7b1e-7c3a-9d4f-2a6b8c0e1f3d/0199f5c2-8a2d-7e4b-b1c3-5d7e9f1a2b4c"
             ]
           },
+          "poster_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "description": "The URL of a video's poster, a frame from its first second or so,\nfor the `poster` of a `<video>`; null for other files. It takes\nimgproxy options as `image_url` does, and stays until the asset is\npurged. It is made after the upload completes, so it is null for a\nfew seconds, and stays null for a video over 10 minutes or 100 MB,\nor one whose codec can't be read.\n",
+            "examples": [
+              "https://images.nohead.io/plain/0199f5c2-7b1e-7c3a-9d4f-2a6b8c0e1f3d/posters/0199f5c2-8a2d-7e4b-b1c3-5d7e9f1a2b4c"
+            ]
+          },
           "preview_url": {
             "type": [
               "string",
               "null"
             ],
             "format": "uri",
-            "description": "The URL of a small rendition (fits in 640×640, WebP), for ready images and SVGs (rasterized), deleted ones included until they are purged; null otherwise."
+            "description": "The URL of a small rendition (fits in 640×640, WebP), for ready images, SVGs (rasterized) and videos with a `poster_url`, deleted ones included until they are purged; null otherwise."
           },
           "file_url": {
             "type": [
