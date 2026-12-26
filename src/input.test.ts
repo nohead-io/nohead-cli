@@ -1,4 +1,4 @@
-import fc from "fast-check"
+import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 
 import { CliError, ExitCode } from "./errors.ts"
@@ -40,16 +40,16 @@ function usageErrorOrValue(run: () => unknown) {
 }
 
 describe("input parsing properties", () => {
-  it("parses --set pairs or refuses them as usage errors", () => {
-    fc.assert(
+  it("parses --set pairs or refuses them as usage errors", async () => {
+    await fc.assert(
       fc.property(fc.array(argument, { minLength: 1, maxLength: 3 }), (pairs) =>
         usageErrorOrValue(() => parseSet(pairs))
       )
     )
   })
 
-  it("keeps plain values as strings and := values as the JSON they spell", () => {
-    fc.assert(
+  it("keeps plain values as strings and := values as the JSON they spell", async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.jsonValue(), (text, json) => {
         expect(parseSet([`key=${text}`]).key).toBe(text)
         expect(parseSet([`key:=${JSON.stringify(json)}`]).key).toEqual(
@@ -59,9 +59,9 @@ describe("input parsing properties", () => {
     )
   })
 
-  it("reads schedule times or refuses them as usage errors", () => {
+  it("reads schedule times or refuses them as usage errors", async () => {
     const now = new Date("2026-09-27T12:00:00.000Z")
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           argument,
@@ -73,8 +73,8 @@ describe("input parsing properties", () => {
     )
   })
 
-  it("reads JSON objects or refuses them as usage errors", () => {
-    fc.assert(
+  it("reads JSON objects or refuses them as usage errors", async () => {
+    await fc.assert(
       fc.property(fc.oneof(argument, fc.json()), (text) =>
         usageErrorOrValue(() => parseJsonObject(text, "input"))
       )
@@ -93,8 +93,8 @@ describe("toFieldKey", () => {
     expect(toFieldKey(`${"x".repeat(62)} y`)).toBe("x".repeat(62))
   })
 
-  it("makes a valid key or nothing from any name", () => {
-    fc.assert(
+  it("makes a valid key or nothing from any name", async () => {
+    await fc.assert(
       fc.property(fc.string(), (name) => {
         expect(toFieldKey(name)).toMatch(/^([a-z][a-z0-9_]{0,62})?$/)
       })
