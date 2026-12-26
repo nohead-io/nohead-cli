@@ -152,6 +152,7 @@ export function asset(status: "pending" | "ready" = "ready") {
     deleted_at: null,
     purge_after: null,
     image_url: null,
+    poster_url: null,
     preview_url: null,
     file_url: status === "ready" ? "https://storage.test/original" : null,
     media_url: null,
