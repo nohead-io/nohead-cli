@@ -1,4 +1,4 @@
-import fc from "fast-check"
+import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 
 import { collection, field } from "../test/fixtures.ts"
@@ -455,7 +455,7 @@ collections:
     ])
   })
 
-  it("reaches the file's order in one push, whatever the project's order", () => {
+  it("reaches the file's order in one push, whatever the project's order", async () => {
     const keys = ["a", "b", "c", "d", "e"]
     const posts = (order: string[]) =>
       collection({
@@ -478,7 +478,7 @@ collections:
         return fields
       }, order)
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.shuffledSubarray(keys, { minLength: 1 }),
         fc.shuffledSubarray(keys),
