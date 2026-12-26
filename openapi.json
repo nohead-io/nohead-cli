@@ -10139,7 +10139,7 @@
               "null"
             ],
             "format": "uri",
-            "description": "The URL of a video's poster, a frame from its first second or so,\nfor the `poster` of a `<video>`; null for other files. It takes\nimgproxy options as `image_url` does, and stays until the asset is\npurged. It is made after the upload completes, so it is null for a\nfew seconds, and stays null for a video over 10 minutes or 100 MB,\nor one whose codec can't be read.\n",
+            "description": "The URL of a video's poster, a frame from its first second or so,\nfor the `poster` of a `<video>`; null for other files. It takes\nimgproxy options as `image_url` does, and stays until the asset is\npurged. It is made after the upload completes, so it is null for a\nfew seconds, until an `asset.updated` webhook says it is there\nwith the video's `width` and `height`. It stays null for a video\nover 10 minutes or 100 MB, or one whose codec can't be read.\n",
             "examples": [
               "https://images.nohead.io/plain/0199f5c2-7b1e-7c3a-9d4f-2a6b8c0e1f3d/posters/0199f5c2-8a2d-7e4b-b1c3-5d7e9f1a2b4c"
             ]
