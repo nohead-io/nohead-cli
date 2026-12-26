@@ -1677,7 +1677,7 @@
             },
             {
               "flags": "--alt <text>",
-              "description": "alt text: what the image shows, the default wherever it is used (one file at a time)"
+              "description": "alt text: what the image or video shows (one file at a time)"
             }
           ],
           "commands": []
@@ -1716,7 +1716,7 @@
             },
             {
               "flags": "--alt <text>",
-              "description": "alt text: what the image shows, the default wherever it is used (\"\" clears it)"
+              "description": "alt text: what the image or video shows (\"\" clears it)"
             }
           ],
           "commands": []

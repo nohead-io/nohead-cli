@@ -7,7 +7,7 @@ scripts (output, exit codes, flags) is a major one. Before 1.0, a minor release
 may also break scripts, and its notes mark each such change **Breaking**. Each
 release's section is its GitHub release's notes.
 
-## Unreleased
+## 0.15.0
 
 - With the sign-in of `nohead login`, `records import` and `import` can put
   the same file into another of your projects within 24 hours. Both reused
@@ -20,6 +20,9 @@ release's section is its GitHub release's notes.
 - `records bulk` changes any number of large records. The API changes at most
   10 MB of records in a batch and reports the rest as failed; the command
   sends those again in further batches.
+- `import` points the videos in rich text at their imported copies, as it
+  does images, and leaves out and counts those whose file wasn't copied. A
+  record that shows a video would have been refused.
 
 ## 0.14.0
 
