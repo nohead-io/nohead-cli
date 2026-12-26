@@ -41,7 +41,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@nohead/sdk": "^0.29.0",
+    "@nohead/sdk": "^0.30.0",
     "@sindresorhus/slugify": "^4.0.0",
     "commander": "^15.0.0",
     "yaml": "^2.9.1"
@@ -52,7 +52,7 @@
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "eslint": "^10.12.0",
-    "fast-check": "^4.10.2",
+    "fast-check": "^5.0.1",
     "globals": "^17.13.0",
     "prettier": "^3.9.10",
     "typescript": "^6.0.3",
