@@ -3371,6 +3371,31 @@ describe("assets", () => {
     expect(shown.out()).not.toContain("\u0007")
   })
 
+  it.each([
+    ["image/png", 2000, 1125, true],
+    ["video/mp4", 1280, 720, true],
+    ["video/mp4", 2000, 1125, false],
+    ["video/mp4", 1125, 2000, false],
+  ])(
+    "shows the pixels of %s at %i×%i: %s",
+    async (content_type, width, height, shown) => {
+      const t = testRuntime({
+        routes: {
+          "GET /v1/assets/ast_01J9ZQ3F8X5W2K7M4N6P0R1S2T": () =>
+            contractResponse("assets_get", {
+              ...asset(),
+              content_type,
+              width,
+              height,
+            }),
+        },
+      })
+
+      await t.ok(["assets", "get", asset().id])
+      expect(t.out().includes(`${width}×${height}`)).toBe(shown)
+    }
+  )
+
   it("prints image URLs for the requested options, with no request for them", async () => {
     const image = "https://images.test/plain/p1/a1"
     const t = testRuntime({

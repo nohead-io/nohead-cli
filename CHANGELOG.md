@@ -7,6 +7,12 @@ scripts (output, exit codes, flags) is a major one. Before 1.0, a minor release
 may also break scripts, and its notes mark each such change **Breaking**. Each
 release's section is its GitHub release's notes.
 
+## Unreleased
+
+- `assets get` leaves out a video's `pixels` when its longer side is 2000 or
+  more. The API gives the size of the video's poster, which is scaled down to
+  fit 2000×2000, so the video itself may be larger. `--json` is unchanged.
+
 ## 0.15.0
 
 - With the sign-in of `nohead login`, `records import` and `import` can put

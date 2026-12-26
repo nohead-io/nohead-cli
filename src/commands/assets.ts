@@ -88,6 +88,14 @@ export async function downloadFile(
   }
 }
 
+/**
+ * Whether an asset's width and height may not be its own: a video's are its
+ * poster's, scaled down to fit in 2000×2000 from a larger one.
+ */
+const scaledDown = (asset: Asset) =>
+  asset.content_type.startsWith("video/") &&
+  Math.max(asset.width ?? 0, asset.height ?? 0) >= 2000
+
 function describe(asset: Asset): string {
   return details([
     ["id", asset.id],
@@ -95,7 +103,7 @@ function describe(asset: Asset): string {
     ...(asset.alt ? ([["alt", asset.alt]] as [string, string][]) : []),
     ["type", asset.content_type],
     ["size", size(asset.byte_size)],
-    ...(asset.width && asset.height
+    ...(asset.width && asset.height && !scaledDown(asset)
       ? ([["pixels", `${asset.width}×${asset.height}`]] as [string, string][])
       : []),
     ["status", asset.deleted_at ? "deleted" : asset.status],
