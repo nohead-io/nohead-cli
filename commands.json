@@ -1857,6 +1857,32 @@
           "commands": []
         },
         {
+          "name": "types",
+          "usage": "[options] [file]",
+          "description": "Write a TypeScript interface for each collection's record data, from the schema file",
+          "arguments": [
+            {
+              "name": "file",
+              "description": "schema file",
+              "required": false,
+              "variadic": false
+            }
+          ],
+          "options": [
+            {
+              "flags": "--remote",
+              "description": "read the project's schema instead of a file",
+              "default": false
+            },
+            {
+              "flags": "--output <file>",
+              "description": "where to write them (- for stdout)",
+              "default": "nohead.d.ts"
+            }
+          ],
+          "commands": []
+        },
+        {
           "name": "diff",
           "usage": "[options] [file]",
           "description": "Show what push would change",
