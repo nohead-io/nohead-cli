@@ -7,7 +7,7 @@ scripts (output, exit codes, flags) is a major one. Before 1.0, a minor release
 may also break scripts, and its notes mark each such change **Breaking**. Each
 release's section is its GitHub release's notes.
 
-## Unreleased
+## 0.16.0
 
 - `assets get` leaves out a video's `pixels` when its longer side is 2000 or
   more. The API gives the size of the video's poster, which is scaled down to
