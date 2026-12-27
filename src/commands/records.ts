@@ -4,6 +4,7 @@ import { Argument, Option, type Command } from "commander"
 
 import type {
   Change,
+  Collection,
   ConditionalRequestOptions,
   NoheadRecord as RecordModel,
   RecordBatch,
@@ -120,12 +121,34 @@ export function allRecords(
   return unwrap(Array.fromAsync(ctx.api.records.list(collection, query)))
 }
 
-/** A record's first text value, for a table row. */
-export function recordLabel(record: RecordModel): string {
-  const value = Object.values(record.data).find(
-    (v) => typeof v === "string" && v.trim()
+/**
+ * Titles records for a table's rows, as the web app does: by the first text
+ * field with one value of their collection (`read`). A key that can't read
+ * the schema gets each record's first text value, which may be an ID or a
+ * date. With --json there are no rows, so nothing is read.
+ */
+export async function recordTitles(
+  ctx: CommandContext,
+  read: () => Promise<Collection[]>
+): Promise<(record: RecordModel) => string> {
+  if (ctx.options.json) return () => ""
+  const collections = await unwrap(read()).catch((error: unknown) => {
+    if (isForbidden(error)) return null
+    throw error
+  })
+  const keys = new Map(
+    collections?.map((c) => [
+      c.id,
+      c.fields.find((f) => f.type === "text" && !f.multiple)?.key,
+    ])
   )
-  return typeof value === "string" ? formatValue(value, 50) : ""
+  return ({ collection_id, data }) => {
+    const key = keys.get(collection_id)
+    const value = collections
+      ? key && data[key]
+      : Object.values(data).find((v) => typeof v === "string" && v.trim())
+    return typeof value === "string" ? formatValue(value, 50) : ""
+  }
 }
 
 /** deleted, published or unpublished. */
@@ -134,7 +157,10 @@ export function recordStatus(record: RecordModel): string {
   return record.published_at ? "published" : "unpublished"
 }
 
-function recordTable(records: RecordModel[]): string {
+function recordTable(
+  records: RecordModel[],
+  title: (record: RecordModel) => string
+): string {
   return table(
     ["ID", "STATUS", "REV", "UPDATED", "TITLE"],
     records.map((r) => [
@@ -142,27 +168,9 @@ function recordTable(records: RecordModel[]): string {
       recordStatus(r),
       String(r.revision),
       r.updated_at,
-      recordLabel(r),
+      title(r),
     ])
   )
-}
-
-/** The record's schedule; the API answers 404 `not_scheduled` without one. */
-async function scheduleOf(
-  ctx: CommandContext,
-  id: string
-): Promise<RecordSchedule> {
-  try {
-    return await unwrap(ctx.api.records.getSchedule(id))
-  } catch (error) {
-    const none = { publish_at: null, unpublish_at: null, last_error: null }
-    if (
-      error instanceof CliError &&
-      error.body.details?.some((d) => d.code === "not_scheduled")
-    )
-      return { object: "schedule", record_id: id, ...none }
-    throw error
-  }
 }
 
 function scheduleText(schedule: RecordSchedule): string {
@@ -272,11 +280,14 @@ export function registerRecords(
   ).action(async (collection: string, options: ListOptions) => {
     const ctx = context()
     const query = listQuery(options)
+    const title = await recordTitles(ctx, async () => [
+      await ctx.api.collections.get(collection),
+    ])
     await printList(
       ctx,
       options.all,
       () => ctx.api.records.list(collection, query),
-      recordTable
+      (items) => recordTable(items, title)
     )
   })
 
@@ -404,7 +415,7 @@ export function registerRecords(
           })
         ),
         // Published-only keys may not read schedules: show the record.
-        scheduleOf(ctx, id).catch((error: unknown) => {
+        unwrap(ctx.api.records.getSchedule(id)).catch((error: unknown) => {
           if (isForbidden(error)) return null
           throw error
         }),
@@ -518,7 +529,7 @@ export function registerRecords(
         // The API replaces the whole schedule; a time left out keeps its value.
         const current =
           publishAt === undefined || unpublishAt === undefined
-            ? await scheduleOf(ctx, id)
+            ? await unwrap(ctx.api.records.getSchedule(id))
             : undefined
         const schedule = await unwrap(
           ctx.api.records.schedule(

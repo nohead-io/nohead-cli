@@ -45,18 +45,13 @@ const refused = (operation: string, message: string) =>
   )
 /** The API's answer for a record without a schedule. */
 const notScheduled = () =>
-  contractResponse(
-    "records_get_schedule",
-    {
-      error: {
-        type: "not_found",
-        message: "The record has no schedule",
-        request_id: "req_1",
-        details: [{ code: "not_scheduled", message: "set one with PUT" }],
-      },
-    },
-    { status: 404 }
-  )
+  contractResponse("records_get_schedule", {
+    object: "schedule",
+    record_id: REC_A,
+    publish_at: null,
+    unpublish_at: null,
+    last_error: null,
+  })
 const body = async (request: Request) => JSON.parse(await request.text())
 /** An export's manifest.json, as `export` writes it, with `overrides`. */
 const exportManifest = (overrides: Record<string, unknown> = {}) =>
@@ -890,6 +885,55 @@ describe("records", () => {
     expect(t.requests[0].headers.get("If-Match")).toBe('"1"')
   })
 
+  it.each([
+    {
+      name: "their collection's first single text field",
+      schema: () =>
+        contractResponse(
+          "collections_get",
+          collection({
+            fields: [
+              field({
+                key: "job",
+                type: "relation",
+                configuration: { target_collection_id: COLLECTION_ID },
+              }),
+              field({ key: "tags", multiple: true }),
+              field({ key: "applicant" }),
+            ],
+          })
+        ),
+      titles: ["Ada Lovelace", ""],
+    },
+    {
+      name: "their first text to a key that can't read the schema",
+      schema: () => refused("collections_get", "Missing scope: schema:read"),
+      titles: [REC_B, REC_B],
+    },
+  ])("titles listed records by $name", async ({ schema, titles }) => {
+    const t = testRuntime({
+      routes: {
+        "GET /v1/collections/posts": schema,
+        "GET /v1/collections/posts/records": () =>
+          contractResponse(
+            "records_list",
+            page([
+              record(REC_A, {
+                job: REC_B,
+                tags: ["a"],
+                applicant: "Ada Lovelace",
+              }),
+              record(REC_B, { job: REC_B, tags: ["b"], applicant: null }),
+            ])
+          ),
+      },
+    })
+
+    await t.ok(["records", "list", "posts"])
+    const rows = t.out().split("\n").slice(2, 4)
+    expect(rows.map((row) => row.split(/ {2,}/)[4] ?? "")).toEqual(titles)
+  })
+
   it("keeps the filters on every page with --all", async () => {
     const t = testRuntime({
       routes: {
@@ -1123,6 +1167,8 @@ describe("records", () => {
     async (command) => {
       const t = testRuntime({
         routes: {
+          "GET /v1/collections/posts": () =>
+            contractResponse("collections_get", collection()),
           "GET /v1/collections/posts/records": () =>
             contractResponse(
               "records_list",
@@ -1133,7 +1179,7 @@ describe("records", () => {
 
       await t.ok(["records", command, "posts", "--deleted"])
       expect(
-        new URL(t.requests[0].url).searchParams.get("filter[deleted]")
+        new URL(t.requests.at(-1)!.url).searchParams.get("filter[deleted]")
       ).toBe("true")
       expect(t.out()).toContain(REC_A)
     }
@@ -4685,6 +4731,7 @@ const schemaChange = {
 // the test runtime too), what it prints, and what it prints with --json: the
 // response as the API sent it.
 describe("commands with a single request", () => {
+  const PRODUCTS_ID = "col_01J9ZQ3F8X5W2K7M4N6P0PR0DS"
   const title = field({ key: "title" })
   const webhookCreated = () =>
     contractResponse(
@@ -4860,6 +4907,16 @@ describe("commands with a single request", () => {
       // Across the project; only published_at's existence filters there.
       argv: ["search", "soup", "--filter", "published_at exists"],
       request: `GET /v1/projects/${PROJECT_ID}/search?q=soup&limit=20&filter%5Bpublished_at%5D%5Bexists%5D=true`,
+      routes: {
+        [`GET /v1/projects/${PROJECT_ID}/collections`]: () =>
+          contractResponse(
+            "collections_list",
+            page([
+              collection(),
+              collection({ id: PRODUCTS_ID, slug: "products" }),
+            ])
+          ),
+      },
       response: () =>
         contractResponse(
           "projects_search",
@@ -4868,7 +4925,11 @@ describe("commands with a single request", () => {
             record(
               REC_B,
               { title: "Soup bowl" },
-              { collection: "products", published_at: NOW }
+              {
+                collection_id: PRODUCTS_ID,
+                collection: "products",
+                published_at: NOW,
+              }
             ),
           ])
         ),
@@ -4891,6 +4952,10 @@ describe("commands with a single request", () => {
       ],
       request:
         "GET /v1/collections/posts/search?q=soup&filter%5Bservings%5D%5Bgt%5D=2&sort=-created_at&limit=5",
+      routes: {
+        "GET /v1/collections/posts": () =>
+          contractResponse("collections_get", collection()),
+      },
       response: () =>
         contractResponse(
           "collections_search",
@@ -5338,6 +5403,8 @@ describe("paged lists", () => {
         testRuntime({
           routes: {
             "GET /v1/me": me,
+            "GET /v1/collections/posts": () =>
+              contractResponse("collections_get", collection()),
             [`GET ${path}`]: (request) =>
               contractResponse(
                 operation,

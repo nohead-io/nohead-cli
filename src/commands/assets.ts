@@ -156,13 +156,12 @@ export function registerAssets(
         () => api.assets.list(query),
         (items) =>
           table(
-            ["ID", "FILENAME", "TYPE", "SIZE", "STATUS"],
+            ["ID", "FILENAME", "TYPE", "SIZE"],
             items.map((a) => [
               a.id,
               a.filename,
               a.content_type,
               size(a.byte_size),
-              a.status,
             ])
           )
       )
