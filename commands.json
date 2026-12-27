@@ -1877,7 +1877,7 @@
             {
               "flags": "--output <file>",
               "description": "where to write them (- for stdout)",
-              "default": "nohead.d.ts"
+              "default": "nohead-types.d.ts"
             }
           ],
           "commands": []

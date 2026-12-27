@@ -11,8 +11,8 @@ release's section is its GitHub release's notes.
 
 - `schema types` writes a TypeScript interface for each collection's record
   data (`PostsData`) from `nohead.schema.yaml`, or from the project with
-  `--remote`, to `nohead.d.ts`: choices as unions, lists as arrays, and only
-  required fields always there. Pass one to the SDK:
+  `--remote`, to `nohead-types.d.ts`: choices as unions, lists as arrays, and
+  fields that aren't required as optional. Pass one to the SDK:
   `nohead.records.list<PostsData>("posts")`. A collection with rich text
   takes the type a read gets it as: `PostsData<string>` for HTML, Markdown or
   text, `PostsData<RichTextNode>` for the document.

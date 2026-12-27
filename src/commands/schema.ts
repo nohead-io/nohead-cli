@@ -28,7 +28,7 @@ import { counts, waitFor } from "./migrations.ts"
 import { configurationChange } from "../field-types.ts"
 
 const DEFAULT_FILE = "nohead.schema.yaml"
-const DEFAULT_TYPES_FILE = "nohead.d.ts"
+const DEFAULT_TYPES_FILE = "nohead-types.d.ts"
 
 /**
  * The diff command for a file, quoted for a shell where it needs to be. A

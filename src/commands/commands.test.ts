@@ -1497,13 +1497,15 @@ describe("schema pull, diff and push refusals", () => {
   it("writes the same types from the file and, with --remote, the project", async () => {
     const t = project({ [FILE]: await pulled() })
     await t.ok(["schema", "types"])
-    expect(t.text("nohead.d.ts")).toContain("export interface PostsData {")
-    expect(t.out()).toContain("to nohead.d.ts")
+    expect(t.text("nohead-types.d.ts")).toContain(
+      "export interface PostsData {"
+    )
+    expect(t.out()).toContain("to nohead-types.d.ts")
     expect(t.requests).toEqual([])
 
     const remote = project()
     await remote.ok(["schema", "types", "--remote", "--output", "-"])
-    expect(remote.out()).toBe(t.text("nohead.d.ts"))
+    expect(remote.out()).toBe(t.text("nohead-types.d.ts"))
     expect(remote.written).toEqual({})
   })
 
