@@ -12,6 +12,13 @@ release's section is its GitHub release's notes.
 - `assets get` leaves out a video's `pixels` when its longer side is 2000 or
   more. The API gives the size of the video's poster, which is scaled down to
   fit 2000×2000, so the video itself may be larger. `--json` is unchanged.
+- `records list` and `search` title records as the web app does, by their
+  collection's first text field with one value. A record whose collection
+  starts with a relation used to show the related record's ID. A key without
+  the **Read schema** scope still gets each record's first text. `--json` is
+  unchanged.
+- **Breaking:** `assets list` lists uploaded files only, no longer uploads
+  that are unfinished or failed, so its table has no `STATUS` column.
 
 ## 0.15.0
 

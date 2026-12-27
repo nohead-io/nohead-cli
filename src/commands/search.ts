@@ -6,7 +6,7 @@ import { unwrap } from "../errors.ts"
 import { collect, integer, usageError } from "../input.ts"
 import { parseFilters } from "../filters.ts"
 import { details, printResult, table } from "../output.ts"
-import { recordLabel, recordStatus } from "./records.ts"
+import { recordStatus, recordTitles } from "./records.ts"
 
 function describeIndex(index: SearchIndex): string {
   return details([
@@ -51,10 +51,14 @@ export function registerSearch(
         const ctx = context()
         const { limit } = options
         const filter = parseFilters(options.filter)
-        let page
-        if (options.collection) {
+        let page, title
+        const { collection } = options
+        if (collection) {
+          title = await recordTitles(ctx, async () => [
+            await ctx.api.collections.get(collection),
+          ])
           page = await unwrap(
-            ctx.api.records.search(options.collection, query, {
+            ctx.api.records.search(collection, query, {
               filter,
               sort: options.sort,
               limit,
@@ -72,8 +76,12 @@ export function registerSearch(
             throw usageError(
               'Across a project only --filter "published_at exists" (or !exists) works; pass --collection for more'
             )
+          const project = await ctx.project()
+          title = await recordTitles(ctx, () =>
+            Array.fromAsync(project.collections.list({ limit: 100 }))
+          )
           page = await unwrap(
-            (await ctx.project()).search(query, {
+            project.search(query, {
               limit,
               filter:
                 published?.exists === undefined
@@ -90,7 +98,7 @@ export function registerSearch(
                 record.id,
                 record.collection,
                 recordStatus(record),
-                recordLabel(record),
+                title(record),
               ])
             ),
             `\n${page.meta.total_estimate} match${page.meta.total_estimate === 1 ? "" : "es"}`,

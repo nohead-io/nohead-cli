@@ -85,7 +85,7 @@ describe("a connection", () => {
       "a collection's by slug",
       "GET /v1/collections/posts/records",
       () => contractResponse("records_list", page([])),
-      ["records", "list", "posts"],
+      ["--json", "records", "list", "posts"],
     ],
   ])(
     "sends its token and the project in use on %s request",
@@ -143,7 +143,7 @@ describe("a connection", () => {
         contractResponse("records_list", page([])),
     })
 
-    await t.ok(["records", "list", COLLECTION_ID])
+    await t.ok(["--json", "records", "list", COLLECTION_ID])
 
     expect(t.requests.at(-1)?.headers.get("Nohead-Project")).toBeNull()
   })
