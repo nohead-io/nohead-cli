@@ -6326,7 +6326,7 @@
             "description": "Asset IDs don't sort, so an asset field can't be sortable."
           },
           "returned": {
-            "description": "What public search hits return of the field: `true` (the default), each asset's ID with its default parts under `expanded`, an image's URL and dimensions where the field takes images and a file's URL and filename where it takes other files (`accepted_types`; both when it takes any file); a list of the parts to return instead, any of an image's `image_url` and `dimensions` (as `width` and `height`; a video's too, once it has a poster), an image's or a video's `alt`, and any file's `file_url`, `filename` and `content_type`; or `false`, nothing. A relation that returns the field from another collection returns the same parts. API reads expand what `?expand=` asks for.",
+            "description": "What public search hits return of the field: `true` (the default), each asset's ID with its default parts under `expanded`, an image's URL and dimensions where the field takes images and a file's URL and filename where it takes other files (`accepted_types`; both when it takes any file); a list of the parts to return instead, any of an image's `image_url` and `dimensions` (as `width` and `height`; a video's too, once it has a poster), an image's or a video's `alt`, a video's `duration_ms`, and any file's `file_url`, `filename` and `content_type`; or `false`, nothing. A relation that returns the field from another collection returns the same parts. API reads expand what `?expand=` asks for.",
             "oneOf": [
               {
                 "type": "boolean"
@@ -6340,6 +6340,7 @@
                     "image_url",
                     "dimensions",
                     "alt",
+                    "duration_ms",
                     "file_url",
                     "filename",
                     "content_type"
@@ -10045,6 +10046,8 @@
           "byte_size",
           "width",
           "height",
+          "duration_ms",
+          "has_audio",
           "status",
           "deleted_at",
           "purge_after",
@@ -10105,6 +10108,24 @@
             ],
             "description": "Pixel height, as `width`."
           },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "A video's length in milliseconds; null for other files. It is read\nafter the upload completes, so it is null for a few seconds, until\nan `asset.updated` webhook says it is there. It stays null for a\nvideo whose length can't be read.\n",
+            "examples": [
+              24000
+            ]
+          },
+          "has_audio": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether a video has an audio track, even a silent one; null for\nother files. It comes with `duration_ms`.\n"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -10139,7 +10160,7 @@
               "null"
             ],
             "format": "uri",
-            "description": "The URL of a video's poster, a frame from its first second or so,\nfor the `poster` of a `<video>`; null for other files. It takes\nimgproxy options as `image_url` does, and stays until the asset is\npurged. It is made after the upload completes, so it is null for a\nfew seconds, until an `asset.updated` webhook says it is there\nwith the video's `width` and `height`. It stays null for a video\nover 10 minutes or 100 MB, or one whose codec can't be read.\n",
+            "description": "The URL of a video's poster, a frame from its first second or so,\nfor the `poster` of a `<video>`; null for other files. It takes\nimgproxy options as `image_url` does, and stays until the asset is\npurged. It is made after the upload completes, so it is null for a\nfew seconds, until an `asset.updated` webhook says it is there\nwith the video's `width`, `height` and `duration_ms`. It stays null for a video\nover 10 minutes or 100 MB, or one whose codec can't be read.\n",
             "examples": [
               "https://images.nohead.io/plain/0199f5c2-7b1e-7c3a-9d4f-2a6b8c0e1f3d/posters/0199f5c2-8a2d-7e4b-b1c3-5d7e9f1a2b4c"
             ]
