@@ -148,6 +148,8 @@ export function asset(status: "pending" | "ready" = "ready") {
     byte_size: 3,
     width: status === "ready" ? 40 : null,
     height: status === "ready" ? 30 : null,
+    duration_ms: null,
+    has_audio: null,
     status,
     deleted_at: null,
     purge_after: null,

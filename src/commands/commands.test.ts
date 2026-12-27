@@ -3457,6 +3457,27 @@ describe("assets", () => {
     }
   )
 
+  it.each([
+    [4_502, "0:05"],
+    [82_300, "1:22"],
+    [3_723_000, "1:02:03"],
+    [null, undefined],
+  ])("shows a video %s ms long as %s", async (duration_ms, shown) => {
+    const t = testRuntime({
+      routes: {
+        "GET /v1/assets/ast_01J9ZQ3F8X5W2K7M4N6P0R1S2T": () =>
+          contractResponse("assets_get", {
+            ...asset(),
+            content_type: "video/mp4",
+            duration_ms,
+          }),
+      },
+    })
+
+    await t.ok(["assets", "get", asset().id])
+    expect(/^length:\s+(\S+)$/m.exec(t.out())?.[1]).toBe(shown)
+  })
+
   it("prints image URLs for the requested options, with no request for them", async () => {
     const image = "https://images.test/plain/p1/a1"
     const t = testRuntime({

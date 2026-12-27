@@ -57,7 +57,7 @@ export const RELATED_LISTS = ["searchable", "returned"] as const
 const UNSEARCHABLE = new Set(["asset", "boolean", "date"])
 
 const ASSET_PARTS =
-  "image_url, dimensions, alt, file_url, filename, content_type"
+  "image_url, dimensions, alt, duration_ms, file_url, filename, content_type"
 
 /**
  * Where each old top-level search option went: a relation's
