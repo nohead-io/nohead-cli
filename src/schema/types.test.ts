@@ -38,9 +38,9 @@ describe("schema types", () => {
     expect(withField(field)).toContain(`/** It ${holds} */`)
   })
 
-  it("lets a read choose the type of rich text, a string unless it says", () => {
+  it("makes each read say what it gets rich text as", () => {
     const rich = withField("{ type: rich_text, required: true }")
-    expect(rich).toContain("export interface PostsData<RichText = string> {")
+    expect(rich).toContain("export interface PostsData<RichText> {")
     expect(rich.split("\n")).toContain("  it: RichText")
     expect(withField("text")).not.toContain("RichText")
   })
