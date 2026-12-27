@@ -1494,6 +1494,21 @@ describe("schema pull, diff and push refusals", () => {
     expect(stdout.written).toEqual({})
   })
 
+  it("writes the same types from the file and, with --remote, the project", async () => {
+    const t = project({ [FILE]: await pulled() })
+    await t.ok(["schema", "types"])
+    expect(t.text("nohead-types.d.ts")).toContain(
+      "export interface PostsData {"
+    )
+    expect(t.out()).toContain("to nohead-types.d.ts")
+    expect(t.requests).toEqual([])
+
+    const remote = project()
+    await remote.ok(["schema", "types", "--remote", "--output", "-"])
+    expect(remote.out()).toBe(t.text("nohead-types.d.ts"))
+    expect(remote.written).toEqual({})
+  })
+
   it("finds nothing to change in the file it pulled", async () => {
     const t = project({ [FILE]: await pulled() })
 
@@ -5481,6 +5496,10 @@ describe("usage errors, refused before calling the API", () => {
     )
   // `help`: commander's own refusal, printed with the command's help.
   const cases: { argv: string[]; message: string | RegExp; help?: true }[] = [
+    {
+      argv: ["schema", "types", "nohead.schema.yaml", "--remote"],
+      message: "Pass a schema file or --remote, not both",
+    },
     {
       argv: ["collections", "delete", "posts"],
       message: "Refusing to delete posts without --yes",

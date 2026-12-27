@@ -7,6 +7,16 @@ scripts (output, exit codes, flags) is a major one. Before 1.0, a minor release
 may also break scripts, and its notes mark each such change **Breaking**. Each
 release's section is its GitHub release's notes.
 
+## Unreleased
+
+- `schema types` writes a TypeScript interface for each collection's record
+  data (`PostsData`) from `nohead.schema.yaml`, or from the project with
+  `--remote`, to `nohead-types.d.ts`: choices as unions, lists as arrays, and
+  fields that aren't required as optional. Pass one to the SDK:
+  `nohead.records.list<PostsData>("posts")`. A collection with rich text
+  takes the type a read gets it as: `PostsData<string>` for HTML, Markdown or
+  text, `PostsData<RichTextNode>` for the document.
+
 ## 0.16.0
 
 - `assets get` leaves out a video's `pixels` when its longer side is 2000 or

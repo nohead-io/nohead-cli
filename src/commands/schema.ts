@@ -23,10 +23,12 @@ import {
   planChanges,
   type Change,
 } from "../schema/plan.ts"
+import { toTypeScript } from "../schema/types.ts"
 import { counts, waitFor } from "./migrations.ts"
 import { configurationChange } from "../field-types.ts"
 
 const DEFAULT_FILE = "nohead.schema.yaml"
+const DEFAULT_TYPES_FILE = "nohead-types.d.ts"
 
 /**
  * The diff command for a file, quoted for a shell where it needs to be. A
@@ -708,6 +710,45 @@ export function registerSchema(
           `Wrote ${count(collections.length, "collection")} to ${options.output}`
       )
     })
+
+  schema
+    .command("types")
+    .description(
+      "Write a TypeScript interface for each collection's record data, from the schema file"
+    )
+    .argument("[file]", "schema file", DEFAULT_FILE)
+    .option("--remote", "read the project's schema instead of a file", false)
+    .option(
+      "--output <file>",
+      "where to write them (- for stdout)",
+      DEFAULT_TYPES_FILE
+    )
+    .action(
+      async (
+        file: string,
+        options: { remote: boolean; output: string },
+        command: Command
+      ) => {
+        const ctx = context()
+        if (options.remote && command.args.length > 0)
+          throw usageError("Pass a schema file or --remote, not both")
+        const collections = options.remote
+          ? fromCollections(await remoteCollections(ctx))
+          : fromYaml(await readSource(ctx.runtime, file), file)
+        const types = toTypeScript(collections)
+        if (options.output === "-") {
+          ctx.runtime.stdout(types)
+          return
+        }
+        await ctx.runtime.writeFile(options.output, types)
+        printResult(
+          ctx,
+          { file: options.output, collections: collections.length },
+          () =>
+            `Wrote types for ${count(collections.length, "collection")} to ${options.output}`
+        )
+      }
+    )
 
   schema
     .command("diff")
