@@ -746,7 +746,7 @@
       "get": {
         "operationId": "records_get_schedule",
         "summary": "Get a record's schedule",
-        "description": "When the record publishes or unpublishes on its own. `404` with detail\ncode `not_scheduled` when it has no schedule and no `last_error`.\nPublished-only API keys get `403`.\n",
+        "description": "When the record publishes or unpublishes on its own. A record with no\nschedule has an empty one: both times null. Published-only API keys\nget `403`.\n",
         "tags": [
           "publishing"
         ],
@@ -2905,7 +2905,7 @@
       "get": {
         "operationId": "assets_list",
         "summary": "List assets",
-        "description": "The project's assets, newest first, filtered by `q`,\n`filter[deleted]` and `filter[content_type]`. Published-only API keys\nget `403`: sites reach assets through records (`expand=`), one at a\ntime.\n",
+        "description": "The project's uploaded assets, newest first, filtered by `q`,\n`filter[deleted]`, `filter[kind]` and `filter[content_type]`. An\nupload that is unfinished or failed is not listed; get it by its ID.\nPublished-only API keys get `403`: sites reach assets through records\n(`expand=`), one at a time.\n",
         "tags": [
           "assets"
         ],
