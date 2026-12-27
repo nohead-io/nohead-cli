@@ -226,7 +226,7 @@ export function withConfigFlags(command: Command): Command {
     .option("--no-sortable", "searches can't sort on this field")
     .option(
       "--returned [list]",
-      "public search hits return this field; or, comma-separated, an asset's parts (image_url, dimensions, alt, file_url, filename, content_type) or the related collection's field keys"
+      "public search hits return this field; or, comma-separated, an asset's parts (image_url, dimensions, alt, duration_ms, file_url, filename, content_type) or the related collection's field keys"
     )
     .option("--no-returned", "public search hits leave this field out")
 }

@@ -444,7 +444,7 @@
             },
             {
               "flags": "--returned [list]",
-              "description": "public search hits return this field; or, comma-separated, an asset's parts (image_url, dimensions, alt, file_url, filename, content_type) or the related collection's field keys"
+              "description": "public search hits return this field; or, comma-separated, an asset's parts (image_url, dimensions, alt, duration_ms, file_url, filename, content_type) or the related collection's field keys"
             },
             {
               "flags": "--no-returned",
@@ -574,7 +574,7 @@
             },
             {
               "flags": "--returned [list]",
-              "description": "public search hits return this field; or, comma-separated, an asset's parts (image_url, dimensions, alt, file_url, filename, content_type) or the related collection's field keys"
+              "description": "public search hits return this field; or, comma-separated, an asset's parts (image_url, dimensions, alt, duration_ms, file_url, filename, content_type) or the related collection's field keys"
             },
             {
               "flags": "--no-returned",
@@ -776,7 +776,7 @@
             },
             {
               "flags": "--returned [list]",
-              "description": "public search hits return this field; or, comma-separated, an asset's parts (image_url, dimensions, alt, file_url, filename, content_type) or the related collection's field keys"
+              "description": "public search hits return this field; or, comma-separated, an asset's parts (image_url, dimensions, alt, duration_ms, file_url, filename, content_type) or the related collection's field keys"
             },
             {
               "flags": "--no-returned",

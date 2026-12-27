@@ -16,6 +16,17 @@ function size(bytes: number): string {
   return kb < 1024 ? `${kb.toFixed(1)} KB` : `${(kb / 1024).toFixed(1)} MB`
 }
 
+/** A video's length as players show it: "0:05", "1:22", "1:02:03". */
+function clock(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  const [h, m, s] = [
+    Math.floor(seconds / 3600),
+    Math.floor(seconds / 60) % 60,
+    String(seconds % 60).padStart(2, "0"),
+  ]
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`
+}
+
 /**
  * The longest a download may take: the file at 64 KB/s (a slow connection),
  * and at least a minute. 100 MB gets about 27 minutes. The SDK gives an
@@ -105,6 +116,9 @@ function describe(asset: Asset): string {
     ["size", size(asset.byte_size)],
     ...(asset.width && asset.height && !scaledDown(asset)
       ? ([["pixels", `${asset.width}×${asset.height}`]] as [string, string][])
+      : []),
+    ...(asset.duration_ms
+      ? ([["length", clock(asset.duration_ms)]] as [string, string][])
       : []),
     ["status", asset.deleted_at ? "deleted" : asset.status],
   ])
